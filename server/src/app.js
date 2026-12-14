@@ -13,6 +13,7 @@ import authRoutes from './modules/auth/auth.routes.js';
 import jobsRoutes from './modules/jobs/jobs.routes.js';
 import statsRoutes from './modules/stats/stats.routes.js';
 import { apiLimiter } from './middlewares/rateLimit.js';
+import { corsOptions } from './config/cors.js';
 
 const app = express();
 
@@ -26,12 +27,7 @@ if (process.env.TRUST_PROXY) {
 // Security and utility middlewares
 app.use(requestId);
 app.use(helmet());
-app.use(
-  cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
-    credentials: true,
-  })
-);
+app.use(cors(corsOptions()));
 app.use(
   pinoHttp({
     logger,

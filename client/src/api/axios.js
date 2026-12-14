@@ -67,6 +67,16 @@ api.interceptors.response.use(
       }
     }
 
+    if (!error.response) {
+      // No answer at all: the API is down, unreachable, or refused this page's address (CORS)
+      error.friendlyMessage =
+        error.code === 'ECONNABORTED'
+          ? 'The server took too long to answer. Please try again.'
+          : `Can't reach the FireCrawl server at ${api.defaults.baseURL}. Check that the API is running and allows this page's address (${window.location.origin}).`;
+      error.apiError = null;
+      return Promise.reject(error);
+    }
+
     error.friendlyMessage = getFriendlyErrorMessage(errData);
     error.apiError = errData;
 

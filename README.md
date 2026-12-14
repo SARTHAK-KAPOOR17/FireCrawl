@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/MongoDB-Mongoose-47A248?style=flat&logo=mongodb&logoColor=white" alt="MongoDB" />
   <img src="https://img.shields.io/badge/Socket.io-4.8-010101?style=flat&logo=socket.io&logoColor=white" alt="Socket.io" />
   <img src="https://img.shields.io/badge/Gemini_AI-1.5_Flash-4285F4?style=flat&logo=google&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Tests-312%20Passing-brightgreen?style=flat" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-317%20Passing-brightgreen?style=flat" alt="Tests" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License" />
 </p>
 
@@ -37,6 +37,7 @@
 - [REST API Reference](#rest-api-reference)
 - [Frontend Dashboard & Observability](#frontend-dashboard--observability)
 - [Getting Started & Local Setup](#getting-started--local-setup)
+- [Troubleshooting](#troubleshooting)
 - [Testing & Quality Assurance](#testing--quality-assurance)
 - [Environment Variables Reference](#environment-variables-reference)
 - [Documentation & Deep Dives](#documentation--deep-dives)
@@ -54,7 +55,7 @@
 - **Security Hardening**: Formula injection neutralization on CSV streaming exports, strict Zod input/output validation, prompt injection delimiting, and single-use OAuth2 CSRF defense.
 - **Lists, crawling and browsers**: extract many items per page, follow pagination or links across a site, render JavaScript pages in headless Chrome, and save pages as Markdown.
 - **Automation**: cron schedules, signed webhooks when a run finishes, personal API keys for scripts, and per-run change reports.
-- **Extensive Test Suite**: 312 automated unit and integration tests (287 backend with Jest, 25 frontend with Vitest).
+- **Extensive Test Suite**: 317 automated unit and integration tests (290 backend with Jest, 27 frontend with Vitest).
 
 ---
 
@@ -407,15 +408,30 @@ npm run dev --prefix client
 
 ---
 
+## Troubleshooting
+
+**"Can't reach the FireCrawl server" (older versions showed "An unexpected error occurred") when signing in or creating an account.** The browser got no usable answer from the API. Check, in order:
+
+1. **Is the API running?** `http://localhost:5000/health` should return `{"status":"ok", ...}` with MongoDB and Redis `connected`.
+2. **Is the page's address allowed?** The API only answers browsers on the addresses in `CLIENT_URL` and `CORS_ORIGIN`. In development `localhost`/`127.0.0.1` on ports 5173 and 4173 are always allowed. If you open the app on another address or port (for example a deployed site or a second Vite server on 5174), add it to `CORS_ORIGIN` in `server/.env` and restart the API.
+3. **Does the client point at the right API?** `VITE_API_BASE_URL` in `client/.env` must be the API's address. Vite reads it at start-up, so restart the client after changing it.
+4. **Only one copy running?** On Windows, stopping `npm run dev:*` in some terminals can leave the `node --watch` child running on the port. Check with `netstat -ano | findstr :5000` and end stale processes in Task Manager.
+
+**"Too many requests"** when signing in: after 10 failed attempts for one account (or 50 from one IP) sign-in pauses for up to 15 minutes. Limits are configurable (see Environment Variables).
+
+**Ports 27017 or 6379 already in use** when starting Docker: see "Start Local MongoDB & Redis Services" above for `MONGO_PORT` / `REDIS_PORT`.
+
+---
+
 ## Testing & Quality Assurance
 
 FireCrawl enforces strict automated testing across all workspaces:
 
 ```bash
-# Run full backend Jest test suites (287 tests across 24 suites)
+# Run full backend Jest test suites (290 tests across 25 suites)
 npm test --prefix server
 
-# Run frontend Vitest test suites (25 tests across 4 suites)
+# Run frontend Vitest test suites (27 tests across 4 suites)
 npm test --prefix client
 
 # Run production frontend build verification
@@ -438,7 +454,8 @@ npm run build --prefix client
 | :--- | :--- | :--- |
 | `PORT` | `5000` | Express HTTP & Socket.io server port |
 | `SERVER_URL` | `http://localhost:5000` | Public backend URL |
-| `CLIENT_URL` | `http://localhost:5173` | Frontend URL for CORS |
+| `CLIENT_URL` | `http://localhost:5173` | Frontend URL (links in emails; always allowed by CORS) |
+| `CORS_ORIGIN` | `http://localhost:5173` | Extra browser addresses allowed to call the API, comma-separated. Outside production, `localhost` and `127.0.0.1` on ports 5173 and 4173 are always allowed |
 | `MONGODB_URI` | `mongodb://localhost:27017/firecrawl` | MongoDB connection URI |
 | `REDIS_HOST` | `localhost` | Redis server hostname |
 | `REDIS_PORT` | `6379` | Redis server port |

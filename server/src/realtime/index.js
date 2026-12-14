@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { createRedisClient } from '../config/redis.js';
+import { corsOptions } from '../config/cors.js';
 import { socketAuthMiddleware } from './socketAuth.js';
 import { defaultConnectionManager } from './connectionManager.js';
 import { initRedisSubscriber, closeRedisSubscriber } from './redisSubscriber.js';
@@ -33,13 +34,8 @@ export async function initRealtime(
     connectionManager = defaultConnectionManager,
   } = {}
 ) {
-  const clientUrl = process.env.CLIENT_URL || process.env.CORS_ORIGIN || 'http://localhost:5173';
-
   const io = new Server(httpServer, {
-    cors: {
-      origin: clientUrl,
-      credentials: true,
-    },
+    cors: corsOptions(),
     transports: ['websocket', 'polling'],
   });
 

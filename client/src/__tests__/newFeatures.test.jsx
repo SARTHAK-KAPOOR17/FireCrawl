@@ -82,3 +82,18 @@ describe('Password reset request', () => {
     expect(api.post).toHaveBeenCalledWith('/auth/forgot-password', { email: 'a@example.com' });
   });
 });
+
+describe('API errors without a response', () => {
+  it('explains that the server could not be reached', async () => {
+    const offline = () => Promise.reject(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK', config: {} }));
+    const err = await api.get('/auth/me', { adapter: offline }).catch((e) => e);
+    expect(err.friendlyMessage).toMatch(/Can't reach the FireCrawl server at http:\/\/localhost:5000/);
+    expect(err.friendlyMessage).toContain(window.location.origin);
+  });
+
+  it('reports timeouts separately', async () => {
+    const slow = () => Promise.reject(Object.assign(new Error('timeout'), { code: 'ECONNABORTED', config: {} }));
+    const err = await api.get('/auth/me', { adapter: slow }).catch((e) => e);
+    expect(err.friendlyMessage).toMatch(/took too long/);
+  });
+});
