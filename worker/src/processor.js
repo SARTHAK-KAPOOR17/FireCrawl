@@ -9,10 +9,7 @@ import {
   AiQuotaExceededError,
 } from '@scraper/shared';
 import { scrape as defaultScrape } from './scrapers/staticScraper.js';
-import {
-  recordOutcomeAndFinalizeRun as defaultRecordOutcome,
-  recordCacheHit,
-} from './services/runTracker.js';
+import { recordOutcomeAndFinalizeRun as defaultRecordOutcome } from './services/runTracker.js';
 import { checkRobotsAllowed } from './services/robotsChecker.js';
 import { acquireDomainRateLimit } from './services/rateLimiter.js';
 import { getResultWriter } from './services/resultWriter.js';
@@ -114,8 +111,8 @@ export async function processScrapeJob(
     });
     const html = fetched.html;
     if (fetched.cacheHit) {
+      // Counted once, together with the page's outcome (recordOutcome increments cacheHits)
       isCacheHit = true;
-      await recordCacheHit({ runId, models });
       log.info('HTML cache hit');
     }
 

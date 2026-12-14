@@ -107,8 +107,15 @@ export default function JobDetail() {
 
   // Auto-scroll state for Live Log panel
   const liveLogContainerRef = React.useRef(null);
-  const liveLogEndRef = React.useRef(null);
   const [autoScroll, setAutoScroll] = useState(true);
+
+  // Scroll only the log box: scrollIntoView would also scroll the whole page.
+  // Instant, so the scroll handler never sees a half-finished animation and
+  // mistakes it for the user scrolling up.
+  const scrollLogToEnd = () => {
+    const el = liveLogContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
 
   const handleLogScroll = () => {
     const el = liveLogContainerRef.current;
@@ -118,9 +125,7 @@ export default function JobDetail() {
   };
 
   useEffect(() => {
-    if (autoScroll && liveLogEndRef.current) {
-      liveLogEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (autoScroll) scrollLogToEnd();
   }, [recentPages, autoScroll]);
 
   const fetchJob = useCallback(async () => {
@@ -450,7 +455,7 @@ export default function JobDetail() {
                     <button
                       onClick={() => {
                         setAutoScroll(true);
-                        liveLogEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+                        scrollLogToEnd();
                       }}
                       className="text-amber-400 hover:text-amber-300 underline cursor-pointer"
                     >
@@ -510,7 +515,6 @@ export default function JobDetail() {
                     </div>
                   </div>
                 ))}
-                <div ref={liveLogEndRef} />
               </div>
             </div>
           )}

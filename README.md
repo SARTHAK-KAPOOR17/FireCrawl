@@ -332,19 +332,44 @@ The React SPA client delivers an intuitive, real-time command center:
 
 ### Screenshot Gallery
 
-| Scraping Jobs Command Center | Extracted Results with Provenance Badges |
-| :---: | :---: |
-| ![Jobs Dashboard](docs/screenshots/jobs_list.png) | ![Results with Badges](docs/screenshots/job_detail_results.png) |
+Captured from the running app (14 December 2026) with a demo account, scraping the public practice sites [books.toscrape.com](https://books.toscrape.com) and [quotes.toscrape.com](https://quotes.toscrape.com).
 
-| Execution Diagnostics & Failure Analytics | Self-Healing Selectors Review & Promotion |
+| Scraping jobs | Live progress while a run is scraping |
 | :---: | :---: |
-| ![Run Diagnostics](docs/screenshots/job_detail_progress.png) | ![Self-Healing Selectors](docs/screenshots/job_detail_settings.png) |
+| ![Jobs list with static and dynamic jobs](docs/screenshots/jobs_list.png) | ![Live progress bar and log streamed over Socket.io](docs/screenshots/job_detail_live_progress.png) |
+| Every job with its status and fetch mode. | 40 pages in progress: counts and the log update in real time. |
 
-| Real-Time Streaming Progress | Platform Analytics & AI Cost KPIs |
+| Multi-item results with typed fields | Run history and "what changed" |
 | :---: | :---: |
-| ![Live Progress](docs/screenshots/job_detail_live_progress.png) | ![Analytics Dashboard](docs/screenshots/stats_analytics.png) |
+| ![80 book records with numeric prices and absolute links](docs/screenshots/job_detail_results.png) | ![Run diagnostics with per-page changes](docs/screenshots/job_detail_progress.png) |
+| One record per book across 4 crawled pages; prices stored as numbers. | Duration, cache hits, AI calls, and new or changed items per page. |
 
-*(See [docs/architecture.md](docs/architecture.md) for full-resolution views and step-by-step walkthroughs).*
+| Create a job | Test selectors before saving |
+| :---: | :---: |
+| ![Create job form with item selector and field types](docs/screenshots/create_job.png) | ![Selector preview showing 20 records](docs/screenshots/create_job_preview.png) |
+| Item selector, field selectors and a type per field. | The preview scrapes one page and shows the records it would save. |
+
+| Output, mode, proxy, crawl, schedule and webhook options | Job configuration |
+| :---: | :---: |
+| ![Advanced job options](docs/screenshots/create_job_options.png) | ![Job configuration with crawl, schedule and webhook](docs/screenshots/job_detail_settings.png) |
+| Markdown output, headless-browser mode, proxies, crawling, schedules and webhooks. | Typed selectors, crawl settings, the weekly schedule and its next run. |
+
+| JavaScript site in dynamic mode | Page saved as Markdown |
+| :---: | :---: |
+| ![Quotes rendered by headless Chrome](docs/screenshots/dynamic_mode_results.png) | ![Markdown viewer](docs/screenshots/markdown_output.png) |
+| quotes.toscrape.com/js builds its content with JavaScript; headless Chrome renders it. | The page's main content as Markdown, ready to copy or export as `.md`. |
+
+| Platform analytics | Account: data download, API keys, deletion |
+| :---: | :---: |
+| ![Analytics dashboard](docs/screenshots/stats_analytics.png) | ![Account page](docs/screenshots/account.png) |
+| Pages scraped, success rate, speed, cache hit rate and failure reasons. | Email confirmation, JSON data export, API keys and account deletion. |
+
+| Sign in | Privacy Policy |
+| :---: | :---: |
+| ![Sign-in page](docs/screenshots/login.png) | ![Privacy Policy page](docs/screenshots/privacy_policy.png) |
+| Email, Google or GitHub, with password reset. | Public policy pages, linked from every page's footer. |
+
+*(See [docs/architecture.md](docs/architecture.md) for step-by-step walkthroughs.)*
 
 ---
 
@@ -416,6 +441,8 @@ npm run dev --prefix client
 2. **Is the page's address allowed?** The API only answers browsers on the addresses in `CLIENT_URL` and `CORS_ORIGIN`. In development `localhost`/`127.0.0.1` on ports 5173 and 4173 are always allowed. If you open the app on another address or port (for example a deployed site or a second Vite server on 5174), add it to `CORS_ORIGIN` in `server/.env` and restart the API.
 3. **Does the client point at the right API?** `VITE_API_BASE_URL` in `client/.env` must be the API's address. Vite reads it at start-up, so restart the client after changing it.
 4. **Only one copy running?** On Windows, stopping `npm run dev:*` in some terminals can leave the `node --watch` child running on the port. Check with `netstat -ano | findstr :5000` and end stale processes in Task Manager.
+
+**The API or worker keeps restarting, and requests fail at random** (Windows with OneDrive): the `dev:*` scripts use `node --watch`, and OneDrive touching files while it syncs looks like a code change, so the process restarts and drops requests in flight. Keep the project outside a OneDrive folder (or pause syncing), or run without the watcher: `cd server && node src/index.js` and `cd worker && node src/index.js`. OneDrive can also restore files that npm removed from `node_modules`; if a test fails with "Cannot find module" inside `node_modules`, delete `node_modules` and run `npm install` again.
 
 **"Too many requests"** when signing in: after 10 failed attempts for one account (or 50 from one IP) sign-in pauses for up to 15 minutes. Limits are configurable (see Environment Variables).
 
