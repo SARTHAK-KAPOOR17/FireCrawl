@@ -6,6 +6,8 @@ import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Flame, AlertCircle } from 'lucide-react';
+import { Footer } from '../components/Footer';
+import { business, LEGAL_VERSION } from '../legal/businessDetails';
 
 export default function Login() {
   const [searchParams] = useSearchParams();
@@ -17,6 +19,7 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [formError, setFormError] = useState(null);
   const [loading, setLoading] = useState(false);
 
@@ -55,10 +58,17 @@ export default function Login() {
       return;
     }
 
+    if (isSignUp && !acceptTerms) {
+      setFormError(`Please confirm you are at least ${business.minimumAge} and accept the Terms of Service and Privacy Policy.`);
+      return;
+    }
+
     setLoading(true);
     try {
       const endpoint = isSignUp ? '/auth/signup' : '/auth/login';
-      const payload = isSignUp ? { email, password, name } : { email, password };
+      const payload = isSignUp
+        ? { email, password, name, acceptTerms: true, termsVersion: LEGAL_VERSION }
+        : { email, password };
 
       const response = await api.post(endpoint, payload);
 
@@ -79,9 +89,10 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <main className="flex-1 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand-500 text-white shadow-sm mb-3">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand-700 text-white shadow-sm mb-3">
           <Flame className="w-7 h-7 fill-current" />
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -95,7 +106,7 @@ export default function Login() {
               setIsSignUp(!isSignUp);
               setFormError(null);
             }}
-            className="font-medium text-brand-600 hover:text-brand-500 underline underline-offset-2"
+            className="font-medium text-brand-700 hover:text-brand-800 underline underline-offset-2"
           >
             {isSignUp ? 'Sign in' : 'Create an account'}
           </button>
@@ -105,13 +116,18 @@ export default function Login() {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <Card className="px-6 py-8 sm:px-10">
           {displayedError && (
-            <div className="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5" />
+            <div role="alert" className="mb-6 p-4 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
               <span>{displayedError}</span>
             </div>
           )}
 
           {/* Social OAuth Buttons */}
+          <p className="mb-3 text-xs text-slate-600">
+            By continuing with Google or GitHub, you confirm you are at least {business.minimumAge} and agree to our{' '}
+            <Link to="/terms" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">Terms of Service</Link> and{' '}
+            <Link to="/privacy" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">Privacy Policy</Link>.
+          </p>
           <div className="space-y-3">
             <Button
               type="button"
@@ -119,7 +135,7 @@ export default function Login() {
               className="w-full justify-center"
               onClick={() => handleOAuth('google')}
             >
-              <svg className="w-4 h-4 mr-2" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 mr-2" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path
                   fill="#4285F4"
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -146,7 +162,7 @@ export default function Login() {
               className="w-full justify-center"
               onClick={() => handleOAuth('github')}
             >
-              <svg className="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 mr-2" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path
                   fillRule="evenodd"
                   clipRule="evenodd"
@@ -162,7 +178,7 @@ export default function Login() {
               <div className="w-full border-t border-slate-200" />
             </div>
             <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-2 text-slate-400">or continue with email</span>
+              <span className="bg-white px-2 text-slate-500">or continue with email</span>
             </div>
           </div>
 
@@ -174,6 +190,8 @@ export default function Login() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Jane Doe"
+                autoComplete="name"
+                maxLength={100}
               />
             )}
 
@@ -183,6 +201,7 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
+              autoComplete="email"
               required
             />
 
@@ -193,8 +212,34 @@ export default function Login() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               helperText={isSignUp ? 'Must be at least 8 characters long' : undefined}
+              autoComplete={isSignUp ? 'new-password' : 'current-password'}
               required
             />
+            {!isSignUp && (
+              <p className="text-right -mt-2">
+                <Link to="/forgot-password" className="text-sm text-brand-700 hover:text-brand-800 underline underline-offset-2">
+                  Forgot password?
+                </Link>
+              </p>
+            )}
+
+            {isSignUp && (
+              <div className="flex items-start gap-2.5">
+                <input
+                  id="accept-terms"
+                  type="checkbox"
+                  checked={acceptTerms}
+                  onChange={(e) => setAcceptTerms(e.target.checked)}
+                  required
+                  className="mt-0.5 h-4 w-4 rounded border-slate-400 text-brand-700 focus:ring-brand-600"
+                />
+                <label htmlFor="accept-terms" className="text-sm text-slate-700">
+                  I am at least {business.minimumAge} years old and I agree to the{' '}
+                  <Link to="/terms" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">Terms of Service</Link> and{' '}
+                  <Link to="/privacy" className="text-brand-700 underline underline-offset-2 hover:text-brand-800">Privacy Policy</Link>.
+                </label>
+              </div>
+            )}
 
             <Button
               type="submit"
@@ -207,6 +252,8 @@ export default function Login() {
           </form>
         </Card>
       </div>
+    </main>
+    <Footer />
     </div>
   );
 }

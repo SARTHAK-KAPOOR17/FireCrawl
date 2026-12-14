@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/MongoDB-Mongoose-47A248?style=flat&logo=mongodb&logoColor=white" alt="MongoDB" />
   <img src="https://img.shields.io/badge/Socket.io-4.8-010101?style=flat&logo=socket.io&logoColor=white" alt="Socket.io" />
   <img src="https://img.shields.io/badge/Gemini_AI-1.5_Flash-4285F4?style=flat&logo=google&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Tests-134%20Passing-brightgreen?style=flat" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-312%20Passing-brightgreen?style=flat" alt="Tests" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=flat" alt="License" />
 </p>
 
@@ -29,8 +29,11 @@
   - [1. Self-Healing AI Fallback (Gemini LLM)](#1-self-healing-ai-fallback-gemini-llm)
   - [2. Multi-Layer Efficiency & Anti-Ban Protection](#2-multi-layer-efficiency--anti-ban-protection)
   - [3. Real-Time Distributed Telemetry (Socket.io)](#3-real-time-distributed-telemetry-socketio)
-  - [4. Enterprise Security & Hardening](#4-enterprise-security--hardening)
-- [Benchmark Results: 100% LLM Cost Reduction](#benchmark-results-100-llm-cost-reduction)
+  - [4. Security Hardening](#4-security-hardening)
+  - [5. Scraping & Automation Features](#5-scraping--automation-features)
+  - [6. Accounts, Privacy & Compliance](#6-accounts-privacy--compliance)
+  - [Known Limitations](#known-limitations)
+- [Benchmark: AI Calls Before and After Self-Healing](#benchmark-ai-calls-before-and-after-self-healing)
 - [REST API Reference](#rest-api-reference)
 - [Frontend Dashboard & Observability](#frontend-dashboard--observability)
 - [Getting Started & Local Setup](#getting-started--local-setup)
@@ -45,11 +48,13 @@
 **FireCrawl** is a distributed web scraping and unstructured data extraction platform engineered to solve the most persistent challenges of large-scale web scraping: **brittle CSS selectors, target server rate-limiting, runaway AI extraction costs, and lack of real-time operational visibility**.
 
 - **Asynchronous Task Queue**: Powered by BullMQ and Redis Streams, jobs scale across distributed headless worker nodes with configurable exponential backoff retries.
-- **Self-Healing Selectors**: When website HTML layout changes break user CSS selectors, an intelligent Google Gemini AI fallback extracts the missing fields, discovers durable CSS selectors, verifies them against untouched HTML, and lets users promote them with one click—reducing ongoing LLM costs by **100%**.
-- **Multi-Layer Efficiency Layer**: Sub-millisecond Redis HTML caching, per-domain Token Bucket rate limiting, 24-hour `robots.txt` compliance caching, and batched atomic database writes (`ResultWriter`).
+- **Self-Healing Selectors**: When website HTML layout changes break user CSS selectors, an intelligent Google Gemini AI fallback extracts the missing fields, discovers durable CSS selectors, verifies them against untouched HTML, and lets users promote them with one click. In our 20-URL benchmark, promoting the healed selectors removed the need for AI calls on later runs.
+- **Multi-Layer Efficiency Layer**: Redis HTML caching, per-domain Token Bucket rate limiting, 24-hour `robots.txt` compliance caching, and batched atomic database writes (`ResultWriter`).
 - **Real-Time Telemetry**: Decoupled Redis Pub/Sub pipeline streaming 250ms batched events via Socket.io into authenticated user browser rooms with seamless 2-second HTTP polling fallback.
-- **Enterprise Security**: Formula injection neutralization on CSV streaming exports, strict Zod input/output validation, prompt injection delimiting, and single-use OAuth2 CSRF defense.
-- **Extensive Test Suite**: 134 automated unit and integration tests across backend (Jest) and frontend (Vitest).
+- **Security Hardening**: Formula injection neutralization on CSV streaming exports, strict Zod input/output validation, prompt injection delimiting, and single-use OAuth2 CSRF defense.
+- **Lists, crawling and browsers**: extract many items per page, follow pagination or links across a site, render JavaScript pages in headless Chrome, and save pages as Markdown.
+- **Automation**: cron schedules, signed webhooks when a run finishes, personal API keys for scripts, and per-run change reports.
+- **Extensive Test Suite**: 312 automated unit and integration tests (287 backend with Jest, 25 frontend with Vitest).
 
 ---
 
@@ -171,7 +176,7 @@ firecrawl/
 ### 1. Self-Healing AI Fallback (Gemini LLM)
 Traditional web scrapers fail silently when target websites update their CSS classes. FireCrawl introduces a hierarchical 3-tier extraction pipeline:
 
-1. **Rule-Based User Selectors**: Cheerio extracts fields using user-configured CSS selectors. If all fields match, **zero AI calls are made** (zero cost, sub-second latency).
+1. **Rule-Based User Selectors**: Cheerio extracts fields using user-configured CSS selectors. If all fields match, **no AI calls are made**, so there is no token cost.
 2. **Self-Healing Suggested Selectors**: If user selectors miss, the worker queries `job.suggestedSelectors` for previously verified selectors discovered on the domain.
 3. **AI Fallback & Verification**: If fields remain missing and `aiFallback: true` is enabled:
    - The HTML is stripped of `<script>`, `<style>`, `<svg>`, and non-whitelisted attributes, truncated to 20,000 characters, and dispatched to Google Gemini.
@@ -193,15 +198,44 @@ Traditional web scrapers fail silently when target websites update their CSS cla
 - **Horizontal Gateway Scaling**: Express instances subscribe to Redis pub/sub, validate messages via Zod, and broadcast them exclusively to the target user's private WebSocket room (`user:${userId}`) using `@socket.io/redis-adapter`.
 - **Dual-Mode Client**: React `useRunProgress` hook connects via WebSocket for instant live logs and progress bars, automatically degrading to 2-second HTTP polling if WebSockets are blocked by proxies.
 
-### 4. Enterprise Security & Hardening
+### 4. Security Hardening
 - **CSV Formula Injection Neutralization**: Dynamic results exported to CSV sanitize cells starting with `=`, `+`, `-`, or `@` by prefixing a single quote (`'`), neutralizing remote spreadsheet code execution.
 - **OAuth Single-Use Exchange & CSRF Protection**: Temporary one-time codes (TTL: 60s) and cryptographically signed `state` parameters eliminate token leakage and CSRF vulnerabilities during Google & GitHub logins.
 - **Prompt-Injection Defense**: Cleaned HTML is strictly wrapped in `<<<PAGE_CONTENT_START>>>...<<<PAGE_CONTENT_END>>>` delimiters, instructing the model that page content is untrusted data, never instructions.
 - **Centralized Error Normalization**: All errors inherit from `AppError` with machine-readable error codes (`ErrorCodes`) and retry flags. Stack traces are sanitized in production.
+- **SSRF Protection**: Every outbound request (static fetches, proxied fetches with per-redirect checks, headless-browser requests, webhooks) resolves DNS first and refuses private, loopback and cloud-metadata addresses.
+- **Rate limiting (Redis, shared by all API instances)**: 10 sign-in attempts per account and IP every 15 minutes, 50 per IP; 20 sign-ups, password resets and email-link actions per IP every 15 minutes; 600 API requests per IP per minute. Set `TRUST_PROXY` behind a load balancer.
+- **Secrets stored as hashes**: API keys and password-reset / email-confirmation links are stored only as SHA-256 hashes; webhook secrets never appear in job responses.
+
+### 5. Scraping & Automation Features
+- **Multi-item extraction**: set an *item selector* (e.g. `article.product_pod`) and every field selector runs inside each item, giving one record per product, row or listing. Fields can be typed (`text`, `number`, `url`, `date`), so `"£1,234.50"` becomes `1234.5` and relative links become absolute.
+- **Selector preview**: `POST /jobs/preview` scrapes one page and shows the records before a job is saved (30 previews per minute per user).
+- **Schedules**: cron expressions with a timezone (minimum interval 15 minutes), run by a BullMQ job scheduler.
+- **Crawling**: follow a next-page selector, a link selector and/or the site's `sitemap.xml`, up to `maxPages` (default 100, max 1,000) on the same site.
+- **Dynamic (JavaScript) pages**: `mode: "dynamic"` renders pages in headless Chrome or Edge through `puppeteer-core`, with an optional *wait for selector*. Images, media, fonts and WebSockets are blocked.
+- **Markdown output**: `outputFormat: "markdown"` or `"both"` stores the page's main content as Markdown (for search indexes and LLM tools) and exports it as a `.md` file.
+- **Proxies and user-agent rotation**: jobs with `useProxy` fetch through the worker's `PROXY_URLS` pool (round-robin or random, with cool-down of failing proxies). With no proxies configured those pages fail rather than silently going direct.
+- **Webhooks**: a signed `run.finished` POST (`X-FireCrawl-Signature: t=…,v1=HMAC-SHA256`) with up to 5 retries; secrets can be rotated and test deliveries sent from the job's Settings tab.
+- **API keys**: `fc_…` keys (`Authorization: Bearer` or `X-API-Key`) work on the `/jobs` API only and can't change the account.
+- **Run changes**: each run lists new and changed pages with field-level differences from the previous version.
+- **Editing and cancelling**: jobs can be edited after creation, and a running run can be cancelled.
+
+### 6. Accounts, Privacy & Compliance
+- Password reset and email confirmation by one-time links (1 hour / 24 hours). Resetting a password signs out every other session, including open WebSockets.
+- Account data export (`GET /auth/me/export`, JSON) and self-service account deletion that removes jobs, runs, results and API keys.
+- Privacy Policy, Terms of Service, Cookie Policy, Refund Policy and business-details pages; an informational storage notice (the app sets no cookies and uses no analytics); explicit, unticked age and terms consent at sign-up.
+- Accessibility: skip links, visible focus states, keyboard-operable tabs and dialogs, labelled controls, and colour contrast checked against WCAG AA.
+- **Before launch** the operator must fill in the real business details in `client/src/legal/businessDetails.js` and have the policies reviewed by a lawyer; the pages show a draft warning until then.
+
+### Known Limitations
+- **DNS rebinding**: the browser and proxy paths check each hostname before the request, but a hostile DNS server could still answer differently a moment later. Run workers on a network that cannot reach internal services.
+- **Email**: without `SMTP_HOST`, development prints emails to the server log, and production sends nothing (and logs an error).
+- **Launch checks**: load-test, Lighthouse and secret-scan results are in [`launch-reports/`](launch-reports/README.md).
+- **css-what** (used by Cheerio) has open moderate advisories with no fixed release yet; selectors are capped at 500 characters and 50 fields per job to keep inputs small.
 
 ---
 
-## Benchmark Results: 100% LLM Cost Reduction
+## Benchmark: AI Calls Before and After Self-Healing
 
 To validate the self-healing engine, an automated benchmark was executed against 20 URLs with intentionally broken CSS selectors:
 
@@ -217,36 +251,52 @@ node scripts/ai-benchmark.js
 | **Run 2** | **Cached** (`forceRefresh: false`) | **0.05s** | 0 / 40 | 40 / 40 | 0 | 20 | 0 | **$0.0000** |
 | **Run 3** | **Healed** (Promoted Selectors) | **0.07s** | 40 / 40 | 0 / 40 | 0 | 0 | 0 | **$0.0000** |
 
-> **Result**: **100% reduction in AI calls** between Run 1 and Run 3. Once self-healing suggestions are promoted, the job operates entirely on Cheerio with zero ongoing token costs.
+> **Result**: in this benchmark (20 URLs, 2 fields each), AI calls went from 20 in Run 1 to 0 in Run 3 once the healed selectors were promoted. Results on other sites depend on how stable their layouts are: if a page changes again, AI fallback (and its cost) is used again. Timings and costs are from a single local run and are indicative only.
 
 ---
 
 ## REST API Reference
 
-All protected endpoints require an `Authorization: Bearer <token>` header.
+All protected endpoints require an `Authorization: Bearer <token>` header. The `/jobs` endpoints also accept a personal API key (`Authorization: Bearer fc_…` or `X-API-Key: fc_…`).
 
 ### Authentication Endpoints (`/auth`)
 | Method | Route | Description | Auth Required |
 | :--- | :--- | :--- | :---: |
-| `POST` | `/auth/register` | Register new user account with email & password | No |
+| `POST` | `/auth/signup` | Register new user account with email & password (requires `acceptTerms: true`) | No |
 | `POST` | `/auth/login` | Authenticate existing user and return JWT | No |
 | `GET` | `/auth/me` | Fetch authenticated user profile & provider info | Yes |
 | `GET` | `/auth/google` | Initiate Google OAuth2 login flow | No |
 | `GET` | `/auth/github` | Initiate GitHub OAuth2 login flow | No |
 | `POST` | `/auth/oauth/exchange` | Exchange one-time OAuth code for JWT token | No |
+| `POST` | `/auth/forgot-password` | Email a password-reset link (same response whether or not the account exists) | No |
+| `POST` | `/auth/reset-password` | Set a new password from a reset link; signs out other sessions | No |
+| `POST` | `/auth/verify-email` | Confirm an email address from the emailed link | No |
+| `POST` | `/auth/verify-email/resend` | Send a new confirmation email | Yes |
+| `GET` | `/auth/me/export` | Download all account data as JSON | Yes |
+| `DELETE` | `/auth/me` | Delete the account and all its data | Yes |
+| `GET` / `POST` | `/auth/api-keys` | List or create personal API keys | Yes (session only) |
+| `DELETE` | `/auth/api-keys/:keyId` | Revoke an API key | Yes (session only) |
 
 ### Jobs & Scrape Execution Endpoints (`/jobs`)
 | Method | Route | Description | Auth Required |
 | :--- | :--- | :--- | :---: |
-| `POST` | `/jobs` | Create a new scraping job (urls, selectors, aiFallback) | Yes |
+| `POST` | `/jobs` | Create a new scraping job (urls, selectors, itemSelector, fieldTypes, mode, crawl, schedule, outputFormat, useProxy, webhookUrl, aiFallback) | Yes |
+| `POST` | `/jobs/preview` | Test selectors on one URL without saving a job | Yes |
+| `PATCH` | `/jobs/:id` | Edit a job | Yes |
 | `GET` | `/jobs` | List user's jobs with pagination | Yes |
 | `GET` | `/jobs/:id` | Get details and configuration of a specific job | Yes |
 | `DELETE` | `/jobs/:id` | Delete job along with all associated runs and results | Yes |
 | `POST` | `/jobs/:id/run` | Queue a new scraping run (`{ forceRefresh: boolean }`) | Yes |
 | `GET` | `/jobs/:id/runs` | List execution history and diagnostics for a job | Yes |
 | `GET` | `/jobs/:id/runs/latest` | Fetch active or most recent run state | Yes |
+| `POST` | `/jobs/:id/runs/cancel` | Cancel the active run | Yes |
+| `GET` | `/jobs/:id/runs/:runId/changes` | New and changed pages in a run, with field differences | Yes |
+| `GET` | `/jobs/:id/results/:resultId` | One result, including its Markdown | Yes |
+| `GET` | `/jobs/:id/webhook` | Webhook URL and signing secret | Yes |
+| `POST` | `/jobs/:id/webhook/rotate` | Rotate the webhook signing secret | Yes |
+| `POST` | `/jobs/:id/webhook/test` | Send a test webhook | Yes |
 | `GET` | `/jobs/:id/results` | Paginated scraped results with text search & sort | Yes |
-| `GET` | `/jobs/:id/results/export` | Stream results as CSV or JSON (`format=csv\|json`) | Yes |
+| `GET` | `/jobs/:id/results/export` | Stream results as CSV, JSON or Markdown (`format=csv\|json\|markdown`) | Yes |
 | `GET` | `/jobs/:id/suggestions` | Retrieve AI-suggested self-healing selectors | Yes |
 | `POST` | `/jobs/:id/suggestions/apply` | Apply selected suggested selectors to primary selectors | Yes |
 | `DELETE`| `/jobs/:id/suggestions` | Clear active self-healing selector suggestions | Yes |
@@ -316,7 +366,7 @@ npm install
 ```bash
 docker compose -f docker-compose.dev.yml up -d
 ```
-*This starts MongoDB on `localhost:27017` and Redis on `localhost:6379`.*
+*This starts MongoDB on `localhost:27017` and Redis on `localhost:6379`.* If those ports are already used by another project, pick others, for example `MONGO_PORT=27018 REDIS_PORT=6380 docker compose -f docker-compose.dev.yml up -d`, and point `MONGODB_URI` / `REDIS_PORT` in `server/.env` and `worker/.env` at them.
 
 ### 3. Configure Environment Variables
 Copy `.env.example` templates in each subpackage:
@@ -362,10 +412,10 @@ npm run dev --prefix client
 FireCrawl enforces strict automated testing across all workspaces:
 
 ```bash
-# Run full backend Jest test suites (122 tests across 11 suites)
+# Run full backend Jest test suites (287 tests across 24 suites)
 npm test --prefix server
 
-# Run frontend Vitest test suites (12 tests across 2 suites)
+# Run frontend Vitest test suites (25 tests across 4 suites)
 npm test --prefix client
 
 # Run production frontend build verification
@@ -400,6 +450,18 @@ npm run build --prefix client
 | `GOOGLE_CLIENT_SECRET` | *(optional)* | Google OAuth2 Client Secret |
 | `GITHUB_CLIENT_ID` | *(optional)* | GitHub OAuth App Client ID |
 | `GITHUB_CLIENT_SECRET` | *(optional)* | GitHub OAuth App Client Secret |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | *(optional)* / `587` / `false` | SMTP server for password-reset and confirmation emails |
+| `SMTP_USER` / `SMTP_PASS` | *(optional)* | SMTP credentials |
+| `MAIL_FROM` | `FireCrawl <no-reply@localhost>` | Sender address for account emails |
+| `PREVIEW_TIMEOUT_MS` | `30000` | Maximum wait for a selector preview |
+| `PREVIEWS_PER_MINUTE` | `30` | Selector previews allowed per user per minute |
+| `MIN_SCHEDULE_INTERVAL_MINUTES` | `15` | Shortest allowed gap between scheduled runs |
+| `MAX_API_KEYS_PER_USER` | `10` | Active API keys allowed per user |
+| `LOGIN_ATTEMPTS_PER_15_MIN` | `10` | Sign-in attempts per account and IP (0 = off) |
+| `LOGIN_ATTEMPTS_PER_IP_15_MIN` | `50` | Sign-in attempts per IP |
+| `ACCOUNT_ACTIONS_PER_IP_15_MIN` | `20` | Sign-ups, password resets and email links per IP |
+| `API_REQUESTS_PER_IP_PER_MINUTE` | `600` | General API ceiling per IP |
+| `TRUST_PROXY` | *(unset)* | Proxy hops to trust for client IPs (e.g. `1`) |
 
 ### Worker (`worker/.env`)
 | Variable | Default | Description |
@@ -418,6 +480,16 @@ npm run build --prefix client
 | `AI_CONCURRENCY` | `2` | Max concurrent LLM requests per worker process |
 | `AI_MAX_CALLS_PER_RUN` | `200` | Maximum AI extraction requests allowed per JobRun |
 | `AI_DAILY_CALLS_PER_USER` | `500` | Daily limit on AI extraction calls per user |
+| `CHROME_PATH` | *(auto-detected)* | Chrome or Edge executable for dynamic mode |
+| `BROWSER_MAX_PAGES` | `2` | Concurrent headless-browser pages per worker |
+| `BROWSER_NAV_TIMEOUT_MS` | `30000` | Page load timeout in dynamic mode |
+| `BROWSER_NO_SANDBOX` | `false` | Disable Chrome's sandbox (only inside containers that need it) |
+| `PROXY_URLS` | *(empty)* | Comma-separated proxy URLs for jobs with `useProxy` |
+| `PROXY_ROTATION` | `round-robin` | `round-robin` or `random` |
+| `PROXY_COOLDOWN_MS` | `60000` | How long a failing proxy is skipped |
+| `ROTATE_USER_AGENT` | `false` | Pick a different browser user agent per request |
+| `USER_AGENTS` | *(built-in list)* | `\|`-separated user agents to rotate through |
+| `MAX_MARKDOWN_CHARS` | `200000` | Markdown size limit per page |
 
 ### Client (`client/.env`)
 | Variable | Default | Description |

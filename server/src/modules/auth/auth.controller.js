@@ -1,4 +1,6 @@
 import bcrypt from 'bcryptjs';
+import { sendVerificationEmail } from './emailFlows.js';
+import { disconnectUserSockets } from '../../realtime/index.js';
 import passport from 'passport';
 import {
   ConflictError,
@@ -14,12 +16,13 @@ import {
   exchangeOAuthCode,
 } from './oauthCodeService.js';
 import { logger } from '../../utils/logger.js';
+import { deleteAccount } from './accountDeletion.js';
 
 const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 export const signupHandler = async (req, res, next) => {
   try {
-    const { email, password, name } = req.body;
+    const { email, password, name, termsVersion } = req.body;
     const normalizedEmail = email.toLowerCase().trim();
 
     const existingUser = await User.findOne({ email: normalizedEmail });
@@ -36,10 +39,16 @@ export const signupHandler = async (req, res, next) => {
       name: name?.trim() || '',
       isEmailVerified: false,
       providers: [],
+      termsAcceptedAt: new Date(),
+      termsVersion: termsVersion || null,
     });
 
     const token = generateToken(user);
-    logger.info({ userId: user._id, email: user.email }, 'User signed up successfully via email');
+    logger.info({ userId: user._id }, 'User signed up successfully via email');
+    // Not awaited: a slow or failing mail server must not block sign-up
+    sendVerificationEmail(user).catch((err) =>
+      logger.warn({ err: err.message, userId: user._id }, 'Could not send verification email')
+    );
 
     return res.status(201).json({
       success: true,
@@ -68,7 +77,7 @@ export const loginHandler = async (req, res, next) => {
     }
 
     const token = generateToken(user);
-    logger.info({ userId: user._id, email: user.email }, 'User logged in successfully via email');
+    logger.info({ userId: user._id }, 'User logged in successfully via email');
 
     return res.status(200).json({
       success: true,
@@ -81,10 +90,22 @@ export const loginHandler = async (req, res, next) => {
 };
 
 export const getMeHandler = async (req, res) => {
+  // req.user is loaded without passwordHash, so look up only whether one exists
+  const hasPassword = Boolean(
+    await User.exists({ _id: req.user._id, passwordHash: { $exists: true, $nin: [null, ''] } })
+  );
   return res.status(200).json({
     success: true,
-    user: req.user,
+    user: { ...req.user.toJSON(), hasPassword },
   });
+};
+
+export const deleteMeHandler = async (req, res) => {
+  const { confirmEmail, password } = req.body;
+  const { deleted } = await deleteAccount({ userId: req.user._id, confirmEmail, password });
+  logger.info({ userId: req.user._id, ...deleted }, 'User deleted their account');
+  disconnectUserSockets(req.user._id.toString());
+  return res.status(200).json({ success: true, deleted });
 };
 
 export const initiateGoogleAuth = async (req, res, next) => {

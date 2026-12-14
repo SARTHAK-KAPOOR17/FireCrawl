@@ -49,9 +49,9 @@ export function ToastProvider({ children }) {
                 : 'bg-white border-slate-200 text-slate-800'
             }`}
           >
-            {t.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />}
-            {t.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />}
-            {t.type === 'warning' && <AlertCircle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />}
+            {t.type === 'success' && <CheckCircle2 className="w-5 h-5 text-emerald-700 flex-shrink-0 mt-0.5" />}
+            {t.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-700 flex-shrink-0 mt-0.5" />}
+            {t.type === 'warning' && <AlertCircle className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />}
             {t.type === 'info' && <Info className="w-5 h-5 text-sky-600 flex-shrink-0 mt-0.5" />}
 
             <div className="flex-1">

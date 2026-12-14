@@ -71,7 +71,7 @@ export default function AuthCallback() {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="mx-auto w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center text-rose-500">
+            <div className="mx-auto w-12 h-12 rounded-full bg-rose-50 flex items-center justify-center text-rose-600">
               <AlertCircle className="w-6 h-6" />
             </div>
             <h3 className="text-base font-semibold text-slate-900">Authentication Failed</h3>
@@ -79,11 +79,9 @@ export default function AuthCallback() {
               {errorMessage}
             </p>
             <div className="pt-2">
-              <Link to="/login">
-                <Button variant="primary" className="w-full justify-center">
+              <Button to="/login" variant="primary" className="w-full justify-center">
                   Back to Sign In
                 </Button>
-              </Link>
             </div>
           </div>
         )}

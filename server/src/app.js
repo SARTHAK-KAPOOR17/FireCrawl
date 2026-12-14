@@ -12,8 +12,16 @@ import { notFoundHandler } from './exceptions/notFoundHandler.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import jobsRoutes from './modules/jobs/jobs.routes.js';
 import statsRoutes from './modules/stats/stats.routes.js';
+import { apiLimiter } from './middlewares/rateLimit.js';
 
 const app = express();
+
+// Behind a load balancer or reverse proxy, set TRUST_PROXY (e.g. 1) so rate
+// limits see the client's address rather than the proxy's
+if (process.env.TRUST_PROXY) {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(v) ? parseInt(v, 10) : v === 'true' ? true : v);
+}
 
 // Security and utility middlewares
 app.use(requestId);
@@ -24,7 +32,17 @@ app.use(
     credentials: true,
   })
 );
-app.use(pinoHttp({ logger, genReqId: (req) => req.id }));
+app.use(
+  pinoHttp({
+    logger,
+    genReqId: (req) => req.id,
+    // Keep credentials out of logs: session tokens and cookies are never needed for debugging
+    redact: {
+      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      censor: '[REDACTED]',
+    },
+  })
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -46,6 +64,9 @@ app.get('/health', (req, res) => {
     },
   });
 });
+
+// Per-IP ceiling for the API (the health check above is not limited)
+app.use(apiLimiter);
 
 // Authentication routes
 app.use('/auth', authRoutes);

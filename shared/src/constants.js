@@ -1,4 +1,9 @@
 export const QUEUE_NAME = 'scrape-url';
+// Short-lived queue for selector previews: the API waits for the answer
+export const PREVIEW_QUEUE_NAME = 'scrape-preview';
+// Cron-driven ticks that start scheduled job runs
+export const SCHEDULE_QUEUE_NAME = 'job-schedules';
+export const FIELD_TYPES = ['text', 'number', 'url', 'date'];
 
 export const EVENTS_CHANNEL = 'scrape:events';
 

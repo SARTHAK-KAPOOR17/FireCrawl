@@ -1,6 +1,6 @@
-import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { NoDataExtractedError } from '@scraper/shared';
+import { safeGet } from '../services/safeHttp.js';
 
 const USER_AGENT =
   process.env.USER_AGENT ||
@@ -18,9 +18,8 @@ export async function scrape({ url, selectors, html }) {
   let content = html;
 
   if (!content) {
-    const response = await axios.get(url, {
+    const response = await safeGet(url, {
       timeout: 10000,
-      maxRedirects: 5,
       headers: {
         'User-Agent': USER_AGENT,
       },

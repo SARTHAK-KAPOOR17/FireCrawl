@@ -26,28 +26,29 @@ export function Navbar() {
         <div className="flex items-center justify-between h-16">
           {/* Brand */}
           <div className="flex items-center gap-8">
-            <Link to="/jobs" className="flex items-center gap-2 group">
-              <div className="w-9 h-9 rounded-lg bg-brand-500 flex items-center justify-center text-white shadow-sm group-hover:bg-brand-600 transition-colors">
-                <Flame className="w-5 h-5 fill-current" />
+            <Link to="/jobs" className="flex items-center gap-2 group rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+              <div className="w-9 h-9 rounded-lg bg-brand-700 flex items-center justify-center text-white shadow-sm group-hover:bg-brand-800 transition-colors">
+                <Flame className="w-5 h-5 fill-current" aria-hidden="true" />
               </div>
               <span className="font-bold text-lg text-slate-900 tracking-tight">FireCrawl</span>
             </Link>
 
             {/* Navigation links */}
-            <nav className="flex items-center gap-1">
+            <nav className="flex items-center gap-1" aria-label="Main">
               {navLinks.map(({ label, path, icon: Icon }) => {
                 const isActive = location.pathname === path || (path === '/jobs' && location.pathname.startsWith('/jobs/'));
                 return (
                   <Link
                     key={path}
                     to={path}
-                    className={`inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors ${
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
                       isActive
-                        ? 'bg-slate-100 text-brand-600 font-semibold'
+                        ? 'bg-slate-100 text-brand-700 font-semibold'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className="w-4 h-4" aria-hidden="true" />
                     {label}
                   </Link>
                 );
@@ -77,30 +78,37 @@ export function Navbar() {
             </div>
 
             {user && (
-              <div className="flex items-center gap-3">
+              <Link
+                to="/account"
+                aria-label={`Account settings for ${user.name || user.email}`}
+                aria-current={location.pathname === '/account' ? 'page' : undefined}
+                className="flex items-center gap-3 rounded-lg px-1.5 py-1 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+              >
                 {user.avatarUrl ? (
                   <img
                     src={user.avatarUrl}
-                    alt={user.name || user.email}
+                    alt=""
+                    referrerPolicy="no-referrer"
                     className="w-8 h-8 rounded-full border border-slate-200 object-cover"
                   />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center">
+                  <div aria-hidden="true" className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center">
                     {(user.name || user.email || 'U')[0].toUpperCase()}
                   </div>
                 )}
                 <span className="text-sm font-medium text-slate-700 hidden sm:inline">
                   {user.name || user.email}
                 </span>
-              </div>
+              </Link>
             )}
 
             <button
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
               title="Log out"
+              aria-label="Log out"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Logout</span>
             </button>
           </div>

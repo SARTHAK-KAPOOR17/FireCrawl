@@ -71,6 +71,9 @@ export async function handleOAuthAccount({
     name: name || '',
     avatarUrl: avatarUrl || '',
     providers: [{ provider, providerId }],
+    // The sign-in page states that continuing with a provider accepts the Terms and Privacy Policy
+    termsAcceptedAt: new Date(),
+    termsVersion: 'oauth-notice',
   });
 
   logger.info({ userId: user._id, provider }, 'Created new user via OAuth');

@@ -1,0 +1,14 @@
+# FireCrawl
+
+> FireCrawl is a web-scraping service: users define CSS selectors (or ask for Markdown) for a list of URLs, and background workers fetch the pages, extract structured records, and stream progress live.
+
+The app itself requires an account. Public pages:
+
+- [Sign in](/login): create an account or sign in with email, Google or GitHub
+- [Privacy Policy](/privacy)
+- [Terms of Service](/terms)
+- [Cookie Policy](/cookies)
+- [Refund Policy](/refunds)
+- [Contact and business details](/contact)
+
+Automations can use the jobs API with a personal API key (`X-API-Key: fc_…`), created on the Account page.

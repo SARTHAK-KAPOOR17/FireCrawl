@@ -120,7 +120,7 @@ describe('Phase 3: Efficiency Layer Test Suite', () => {
       expect(mockJobRunModel.findByIdAndUpdate).toHaveBeenCalledWith(
         'run_cache_1',
         { $inc: { cacheHits: 1 } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       expect(mockJobRun.cacheHits).toBe(1);
     });
@@ -213,6 +213,30 @@ describe('Phase 3: Efficiency Layer Test Suite', () => {
       expect(results[0]).toBe('inserted');
       expect(results[1]).toBe('duplicate');
       expect(results[2]).toBe('inserted');
+    });
+
+    it('recognises duplicates when the code is nested under writeErrors[i].err (Mongoose 8 shape)', async () => {
+      // Mongoose's insertMany({ ordered: false }) reports write errors as { index, err: { code } }
+      const bulkError = {
+        name: 'MongoBulkWriteError',
+        code: 11000,
+        writeErrors: [
+          { index: 0, err: { code: 11000, errmsg: 'E11000 duplicate key error' } },
+          { index: 1, err: { code: 11000, errmsg: 'E11000 duplicate key error' } },
+        ],
+      };
+      const writer = new ResultWriter({
+        ResultModel: { insertMany: jest.fn(async () => { throw bulkError; }) },
+        batchSize: 2,
+        flushIntervalMs: 1000,
+      });
+
+      const results = await Promise.all([
+        writer.add({ url: 'http://example.com/a', contentHash: 'ha' }),
+        writer.add({ url: 'http://example.com/b', contentHash: 'hb' }),
+      ]);
+
+      expect(results).toEqual(['duplicate', 'duplicate']);
     });
 
     it('shutdown() flushes remaining items in the buffer', async () => {

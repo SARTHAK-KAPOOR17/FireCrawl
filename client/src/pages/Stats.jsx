@@ -104,7 +104,7 @@ export default function Stats() {
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
               Pages Scraped
             </span>
-            <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
+            <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700">
               <FileText className="w-5 h-5" />
             </div>
           </div>
@@ -142,7 +142,7 @@ export default function Stats() {
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
               Avg Speed / Page
             </span>
-            <div className="p-2 rounded-lg bg-amber-50 text-amber-600">
+            <div className="p-2 rounded-lg bg-amber-50 text-amber-700">
               <Zap className="w-5 h-5" />
             </div>
           </div>
@@ -175,7 +175,7 @@ export default function Stats() {
         <div className="space-y-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-500" />
+              <Sparkles className="w-5 h-5 text-amber-600" />
               AI Fallback Metrics
             </h2>
             <p className="text-xs text-slate-500">
@@ -190,7 +190,7 @@ export default function Stats() {
                 <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   AI Fallback Rate
                 </span>
-                <div className="p-2 rounded-lg bg-amber-50 text-amber-600">
+                <div className="p-2 rounded-lg bg-amber-50 text-amber-700">
                   <Sparkles className="w-5 h-5" />
                 </div>
               </div>
@@ -250,7 +250,7 @@ export default function Stats() {
                 <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   Tokens Consumed
                 </span>
-                <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
+                <div className="p-2 rounded-lg bg-emerald-50 text-emerald-700">
                   <TrendingUp className="w-5 h-5" />
                 </div>
               </div>
@@ -363,10 +363,10 @@ export default function Stats() {
           </CardHeader>
           <CardContent className="px-0 pb-0">
             {failureReasonsData.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center text-center text-slate-400">
+              <div className="h-64 flex flex-col items-center justify-center text-center text-slate-500">
                 <CheckCircle2 className="w-10 h-10 text-emerald-400 mb-2" />
                 <p className="text-sm font-medium text-slate-600">Zero scraping failures</p>
-                <p className="text-xs text-slate-400">All target URLs processed cleanly.</p>
+                <p className="text-xs text-slate-500">All target URLs processed cleanly.</p>
               </div>
             ) : (
               <div className="h-64 w-full">

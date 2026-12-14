@@ -7,6 +7,9 @@ import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
 import { StatusBadge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
+import { MarkdownViewer } from '../components/MarkdownViewer';
+import { RunChanges } from '../components/RunChanges';
+import { WebhookSettings } from '../components/WebhookSettings';
 import { Spinner } from '../components/ui/Spinner';
 import { EmptyState } from '../components/ui/EmptyState';
 import {
@@ -25,6 +28,8 @@ import {
   AlertTriangle,
   CheckCircle,
   Sparkles,
+  Pencil,
+  XCircle,
 } from 'lucide-react';
 
 export default function JobDetail() {
@@ -44,11 +49,23 @@ export default function JobDetail() {
   const [resultsSearch, setResultsSearch] = useState('');
   const [resultsSort, setResultsSort] = useState('desc');
   const [resultsLoading, setResultsLoading] = useState(false);
+  const [markdownResult, setMarkdownResult] = useState(null);
 
   // Runs Tab State
   const [runs, setRuns] = useState([]);
   const [runsLoading, setRunsLoading] = useState(false);
   const [expandedRunId, setExpandedRunId] = useState(null);
+
+  // Arrow-key navigation between tabs (WAI-ARIA tabs pattern)
+  const TAB_ORDER = ['results', 'runs', 'settings'];
+  const handleTabKeyDown = (e) => {
+    const i = TAB_ORDER.indexOf(activeTab);
+    const next = { ArrowRight: (i + 1) % 3, ArrowLeft: (i + 2) % 3, Home: 0, End: 2 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setActiveTab(TAB_ORDER[next]);
+    document.getElementById(`tab-${TAB_ORDER[next]}`)?.focus();
+  };
 
   // Suggestions State (Self-Healing Selectors)
   const [suggestions, setSuggestions] = useState({});
@@ -210,6 +227,25 @@ export default function JobDetail() {
     return () => clearTimeout(timer);
   }, [resultsSearch, resultsSort, fetchResults]);
 
+  const handleCancelRun = async () => {
+    setIsOperating(true);
+    try {
+      const { data } = await api.post(`/jobs/${jobId}/runs/cancel`);
+      toast.success(
+        data.removedFromQueue > 0
+          ? `Run cancelled. ${data.removedFromQueue} queued page(s) will not be scraped.`
+          : 'Run cancelled.'
+      );
+      fetchJob();
+      refetchActiveRun();
+      fetchRuns();
+    } catch (err) {
+      toast.error(err.friendlyMessage || 'Failed to cancel the run');
+    } finally {
+      setIsOperating(false);
+    }
+  };
+
   const handleRunJob = async (forceRefresh = false) => {
     setIsOperating(true);
     try {
@@ -242,6 +278,8 @@ export default function JobDetail() {
     }
   };
 
+  const hasMarkdown = Boolean(job?.outputFormat && job.outputFormat !== 'fields');
+
   const handleExport = (format) => {
     const serverUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
     const token = localStorage.getItem('token');
@@ -263,12 +301,12 @@ export default function JobDetail() {
         const a = document.createElement('a');
         a.style.display = 'none';
         a.href = url;
-        const ext = format === 'csv' ? 'csv' : 'json';
-        a.download = `${(job?.name || 'job').toLowerCase().replace(/[^a-z0-9_-]/g, '_')}-results.${ext}`;
+        const ext = format === 'csv' ? 'csv' : format === 'markdown' ? 'md' : 'json';
+        a.download = `${(job?.name || 'job').toLowerCase().replace(/[^a-z0-9_-]/g, '_')}-${format === 'markdown' ? 'pages' : 'results'}.${ext}`;
         document.body.appendChild(a);
         a.click();
         window.URL.revokeObjectURL(url);
-        toast.success(`Exported results as ${format.toUpperCase()}`);
+        toast.success(`Exported results as ${format === 'markdown' ? 'Markdown' : format.toUpperCase()}`);
       })
       .catch((err) => {
         toast.error('Failed to export results: ' + err.message);
@@ -331,16 +369,29 @@ export default function JobDetail() {
             onClick={() => handleRunJob(true)}
             title="Bypass Redis cache and force network fetch"
           >
-            <RotateCw className="w-3.5 h-3.5" />
+            <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
             Force Refresh
           </Button>
+          {isJobRunning ? (
+            <Button variant="outline" size="sm" disabled={isOperating} onClick={handleCancelRun}>
+              <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              Cancel Run
+            </Button>
+          ) : (
+            <Button to={`/jobs/${jobId}/edit`} variant="outline" size="sm">
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+              Edit
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setDeleteModalOpen(true)}
-            className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+            className="text-rose-700 hover:text-rose-700 hover:bg-rose-50"
+            aria-label="Delete job"
+            title="Delete job"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
@@ -353,7 +404,7 @@ export default function JobDetail() {
               {isJobRunning ? (
                 <Spinner size="sm" />
               ) : (
-                <CheckCircle className="w-4 h-4 text-emerald-600" />
+                <CheckCircle className="w-4 h-4 text-emerald-700" />
               )}
               <span className="font-semibold text-blue-900">
                 {isJobRunning ? 'Scrape run in progress...' : 'Latest Run Outcomes'}
@@ -375,7 +426,7 @@ export default function JobDetail() {
 
           <div className="w-full bg-blue-200 rounded-full h-2.5 overflow-hidden">
             <div
-              className="bg-brand-500 h-2.5 rounded-full transition-all duration-300"
+              className="bg-brand-700 h-2.5 rounded-full transition-all duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -453,7 +504,7 @@ export default function JobDetail() {
                           {pageItem.code}
                         </span>
                       )}
-                      <span className="text-[10px] text-slate-500">
+                      <span className="text-[10px] text-slate-400">
                         {new Date(pageItem.ts).toLocaleTimeString()}
                       </span>
                     </div>
@@ -468,53 +519,74 @@ export default function JobDetail() {
 
       {/* Tabs Navigation */}
       <div className="border-b border-slate-200">
-        <nav className="flex gap-8 -mb-px">
+        <div role="tablist" aria-label="Job sections" className="flex gap-8 -mb-px">
           <button
+            type="button"
+            role="tab"
+            id="tab-results"
+            aria-selected={activeTab === 'results'}
+            aria-controls="panel-results"
+            tabIndex={activeTab === 'results' ? 0 : -1}
+            onKeyDown={handleTabKeyDown}
             onClick={() => setActiveTab('results')}
             className={`py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'results'
-                ? 'border-brand-500 text-brand-600 font-semibold'
+                ? 'border-brand-500 text-brand-700 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
             }`}
           >
             Results ({resultsTotal})
           </button>
           <button
+            type="button"
+            role="tab"
+            id="tab-runs"
+            aria-selected={activeTab === 'runs'}
+            aria-controls="panel-runs"
+            tabIndex={activeTab === 'runs' ? 0 : -1}
+            onKeyDown={handleTabKeyDown}
             onClick={() => setActiveTab('runs')}
             className={`py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'runs'
-                ? 'border-brand-500 text-brand-600 font-semibold'
+                ? 'border-brand-500 text-brand-700 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
             }`}
           >
             Run History ({runs.length})
           </button>
           <button
+            type="button"
+            role="tab"
+            id="tab-settings"
+            aria-selected={activeTab === 'settings'}
+            aria-controls="panel-settings"
+            tabIndex={activeTab === 'settings' ? 0 : -1}
+            onKeyDown={handleTabKeyDown}
             onClick={() => setActiveTab('settings')}
             className={`py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'settings'
-                ? 'border-brand-500 text-brand-600 font-semibold'
+                ? 'border-brand-500 text-brand-700 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
             }`}
           >
             Job Configuration
           </button>
-        </nav>
+        </div>
       </div>
 
       {/* TAB A: RESULTS */}
       {activeTab === 'results' && (
-        <div className="space-y-4">
+        <div className="space-y-4" role="tabpanel" id="panel-results" aria-labelledby="tab-results">
           {/* Controls: Search & Export */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+              <Search className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
               <input
                 type="text"
                 value={resultsSearch}
                 onChange={(e) => setResultsSearch(e.target.value)}
                 placeholder="Search URL or data..."
-                className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 placeholder:text-slate-400"
+                className="w-full pl-9 pr-3.5 py-2 text-sm bg-white border border-slate-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
               />
             </div>
 
@@ -537,6 +609,17 @@ export default function JobDetail() {
                 <Download className="w-3.5 h-3.5 mr-1" />
                 Export JSON
               </Button>
+              {hasMarkdown && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExport('markdown')}
+                  disabled={resultsTotal === 0}
+                >
+                  <Download className="w-3.5 h-3.5 mr-1" />
+                  Export Markdown
+                </Button>
+              )}
             </div>
           </div>
 
@@ -561,11 +644,13 @@ export default function JobDetail() {
                   <thead className="bg-slate-50 border-b border-slate-200/80 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                     <tr>
                       <th className="px-6 py-3.5">Target URL</th>
+                      {job?.itemSelector && <th className="px-4 py-3.5">Item #</th>}
                       {selectorKeys.map((key) => (
                         <th key={key} className="px-6 py-3.5">
                           {key}
                         </th>
                       ))}
+                      {hasMarkdown && <th className="px-6 py-3.5">Content</th>}
                       <th className="px-6 py-3.5">Scraped At</th>
                     </tr>
                   </thead>
@@ -577,11 +662,16 @@ export default function JobDetail() {
                             href={res.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="hover:text-brand-600 hover:underline"
+                            className="hover:text-brand-800 hover:underline"
                           >
                             {res.url}
                           </a>
                         </td>
+                        {job?.itemSelector && (
+                          <td className="px-4 py-4 text-xs text-slate-500 tabular-nums">
+                            {typeof res.itemIndex === 'number' ? res.itemIndex + 1 : '—'}
+                          </td>
+                        )}
                         {selectorKeys.map((key) => {
                           const val = res.data?.[key];
                           const source = res.meta?.extractedBy?.[key];
@@ -589,7 +679,7 @@ export default function JobDetail() {
                             <td key={key} className="px-6 py-4 text-slate-900 max-w-sm" title={String(val || '')}>
                               <div className="flex items-center gap-1.5">
                                 <span className="truncate">
-                                  {val !== null && val !== undefined ? String(val) : <span className="text-slate-300">—</span>}
+                                  {val !== null && val !== undefined ? String(val) : <span className="text-slate-500">—</span>}
                                 </span>
                                 {val !== null && val !== undefined && source && (
                                   <span
@@ -601,7 +691,7 @@ export default function JobDetail() {
                                         : 'bg-blue-100 text-blue-800 border border-blue-200'
                                     }`}
                                   >
-                                    {source === 'ai' && <Sparkles className="w-2.5 h-2.5 mr-0.5 text-amber-600" />}
+                                    {source === 'ai' && <Sparkles className="w-2.5 h-2.5 mr-0.5 text-amber-700" />}
                                     {source}
                                   </span>
                                 )}
@@ -609,6 +699,21 @@ export default function JobDetail() {
                             </td>
                           );
                         })}
+                        {hasMarkdown && (
+                          <td className="px-6 py-4 whitespace-nowrap">
+                            {res.markdownChars ? (
+                              <button
+                                type="button"
+                                onClick={() => setMarkdownResult(res)}
+                                className="text-xs font-medium text-brand-700 hover:text-brand-800 hover:underline focus:outline-none focus:ring-2 focus:ring-brand-600 rounded"
+                              >
+                                View Markdown ({res.markdownChars.toLocaleString()} chars)
+                              </button>
+                            ) : (
+                              <span className="text-slate-500">—</span>
+                            )}
+                          </td>
+                        )}
                         <td className="px-6 py-4 text-xs text-slate-500 whitespace-nowrap">
                           {res.scrapedAt ? new Date(res.scrapedAt).toLocaleString() : '—'}
                         </td>
@@ -652,7 +757,7 @@ export default function JobDetail() {
 
       {/* TAB B: RUNS */}
       {activeTab === 'runs' && (
-        <div className="space-y-4">
+        <div className="space-y-4" role="tabpanel" id="panel-runs" aria-labelledby="tab-runs">
           {runsLoading ? (
             <div className="py-16 flex justify-center">
               <Spinner size="md" />
@@ -692,12 +797,24 @@ export default function JobDetail() {
                             }`}
                             onClick={() => setExpandedRunId(isExpanded ? null : r._id)}
                           >
-                            <td className="px-4 py-4 text-slate-400">
-                              {isExpanded ? (
-                                <ChevronDown className="w-4 h-4" />
-                              ) : (
-                                <ChevronRight className="w-4 h-4" />
-                              )}
+                            <td className="px-4 py-4 text-slate-500">
+                              {/* The row is clickable with a mouse; this button makes it reachable by keyboard */}
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                aria-label={`${isExpanded ? 'Hide' : 'Show'} details for run started ${r.startedAt ? new Date(r.startedAt).toLocaleString() : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setExpandedRunId(isExpanded ? null : r._id);
+                                }}
+                                className="p-1 -m-1 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+                              >
+                                {isExpanded ? (
+                                  <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                                )}
+                              </button>
                             </td>
                             <td className="px-6 py-4">
                               <StatusBadge status={r.status} />
@@ -709,10 +826,10 @@ export default function JobDetail() {
                               {r.durationMs ? `${(r.durationMs / 1000).toFixed(1)}s` : '—'}
                             </td>
                             <td className="px-6 py-4 text-slate-900 font-medium">
-                              <span className="text-emerald-600">{r.pagesScraped || 0}</span> /{' '}
+                              <span className="text-emerald-700">{r.pagesScraped || 0}</span> /{' '}
                               {r.totalUrls || 0}
                               {r.pagesFailed > 0 && (
-                                <span className="text-rose-600 text-xs ml-1.5 font-bold">
+                                <span className="text-rose-700 text-xs ml-1.5 font-bold">
                                   ({r.pagesFailed} failed)
                                 </span>
                               )}
@@ -720,7 +837,7 @@ export default function JobDetail() {
                             <td className="px-6 py-4 text-slate-600 text-xs">
                               {r.pagesSkipped || 0}{' '}
                               {r.duplicatesSkipped > 0 && (
-                                <span className="text-slate-400 font-medium">
+                                <span className="text-slate-500 font-medium">
                                   ({r.duplicatesSkipped} dup)
                                 </span>
                               )}
@@ -734,11 +851,11 @@ export default function JobDetail() {
                             <td className="px-6 py-4 text-xs">
                               {r.aiCalls > 0 ? (
                                 <span className="inline-flex items-center gap-1 font-medium text-amber-700">
-                                  <Sparkles className="w-3 h-3 text-amber-500" />
+                                  <Sparkles className="w-3 h-3 text-amber-600" />
                                   {r.aiCalls} ({r.aiFallbackPages || 0} pgs)
                                 </span>
                               ) : (
-                                <span className="text-slate-400">0</span>
+                                <span className="text-slate-500">0</span>
                               )}
                             </td>
                           </tr>
@@ -771,6 +888,8 @@ export default function JobDetail() {
                                   </div>
                                 </div>
 
+                                <RunChanges jobId={jobId} run={r} />
+
                                 {r.failureReasons && Object.keys(r.failureReasons).length > 0 && (
                                   <div>
                                     <h5 className="text-xs font-medium text-slate-700 mb-1.5">
@@ -797,17 +916,17 @@ export default function JobDetail() {
                                     <div className="max-h-48 overflow-y-auto rounded border border-slate-200 bg-white p-2 space-y-1.5 text-xs font-mono">
                                       {r.failedUrls.map((fu, idx) => (
                                         <div key={idx} className="flex items-start gap-2 text-slate-700">
-                                          <AlertTriangle className="w-3.5 h-3.5 text-rose-500 flex-shrink-0 mt-0.5" />
-                                          <span className="font-semibold text-rose-600">[{fu.code}]</span>
+                                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 flex-shrink-0 mt-0.5" />
+                                          <span className="font-semibold text-rose-700">[{fu.code}]</span>
                                           <span className="truncate flex-1">{fu.url}</span>
-                                          <span className="text-slate-400 truncate max-w-xs">{fu.message}</span>
+                                          <span className="text-slate-500 truncate max-w-xs">{fu.message}</span>
                                         </div>
                                       ))}
                                     </div>
                                   </div>
                                 ) : (
                                   <div className="flex items-center gap-2 text-xs text-emerald-700">
-                                    <CheckCircle className="w-4 h-4 text-emerald-500" />
+                                    <CheckCircle className="w-4 h-4 text-emerald-600" />
                                     No terminal failures recorded for this run.
                                   </div>
                                 )}
@@ -827,7 +946,7 @@ export default function JobDetail() {
 
       {/* TAB C: SETTINGS */}
       {activeTab === 'settings' && (
-        <Card className="p-6 space-y-6">
+        <Card className="p-6 space-y-6" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings">
           <div>
             <h3 className="text-base font-semibold text-slate-900 mb-1">Configuration</h3>
             <p className="text-sm text-slate-500">Read-only job settings and extraction rules.</p>
@@ -839,13 +958,66 @@ export default function JobDetail() {
                 Extraction Selectors
               </h4>
               <div className="bg-slate-50 rounded-lg border border-slate-200/80 p-3 space-y-1.5 font-mono text-xs">
+                {job.itemSelector && (
+                  <div className="flex justify-between py-1 border-b border-slate-200/50">
+                    <span className="font-bold text-brand-700">each item:</span>
+                    <span className="text-slate-600">{job.itemSelector}</span>
+                  </div>
+                )}
                 {selectorKeys.map((key) => (
-                  <div key={key} className="flex justify-between py-1 border-b border-slate-200/50 last:border-0">
+                  <div key={key} className="flex justify-between gap-3 py-1 border-b border-slate-200/50 last:border-0">
                     <span className="font-bold text-slate-800">{key}:</span>
-                    <span className="text-slate-600">{job.selectors?.[key]}</span>
+                    <span className="text-slate-600 text-right">
+                      {job.selectors?.[key]}
+                      {job.fieldTypes?.[key] && job.fieldTypes[key] !== 'text' && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-sans">
+                          {job.fieldTypes[key]}
+                        </span>
+                      )}
+                    </span>
                   </div>
                 ))}
               </div>
+
+              {job.crawl?.enabled && (
+                <>
+                  <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-5 mb-2">Crawling</h4>
+                  <ul className="text-sm text-slate-700 space-y-1">
+                    {job.crawl.sitemap && <li>Start URLs are sitemaps</li>}
+                    {job.crawl.nextPageSelector && (
+                      <li>
+                        Next page: <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{job.crawl.nextPageSelector}</code>
+                      </li>
+                    )}
+                    {job.crawl.linkSelector && (
+                      <li>
+                        Follows: <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{job.crawl.linkSelector}</code>
+                      </li>
+                    )}
+                    <li>Up to {job.crawl.maxPages} pages per run</li>
+                  </ul>
+                </>
+              )}
+
+              <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-5 mb-2">Webhook</h4>
+              <WebhookSettings job={job} />
+
+              <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-5 mb-2">Schedule</h4>
+              {job.schedule ? (
+                <div className="text-sm text-slate-700 space-y-1">
+                  <p>
+                    <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded">{job.schedule}</code>{' '}
+                    <span className="text-slate-500">({job.scheduleTimezone || 'UTC'})</span>
+                  </p>
+                  {job.nextRunAt && (
+                    <p className="text-slate-600">
+                      Next run: <time dateTime={job.nextRunAt}>{new Date(job.nextRunAt).toLocaleString()}</time>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">Manual runs only.</p>
+              )}
             </div>
 
             <div>
@@ -854,7 +1026,7 @@ export default function JobDetail() {
               </h4>
               <div className="bg-slate-50 rounded-lg border border-slate-200/80 p-3 max-h-60 overflow-y-auto space-y-1 font-mono text-xs">
                 {job.urls?.map((url, i) => (
-                  <div key={i} className="truncate text-slate-700 hover:text-brand-600">
+                  <div key={i} className="truncate text-slate-700 hover:text-brand-800">
                     {url}
                   </div>
                 ))}
@@ -867,7 +1039,7 @@ export default function JobDetail() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
                 <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <Sparkles className="w-4 h-4 text-amber-600" />
                   Self-Healing Selectors
                 </h4>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -881,7 +1053,7 @@ export default function JobDetail() {
                     variant="outline"
                     disabled={suggestionsOperating}
                     onClick={handleClearSuggestions}
-                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                    className="text-xs text-rose-700 hover:text-rose-700 hover:bg-rose-50"
                   >
                     Clear All Suggestions
                   </Button>
@@ -917,7 +1089,7 @@ export default function JobDetail() {
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => handleToggleSelectSuggestion(field)}
-                          className="w-4 h-4 text-brand-600 rounded focus:ring-brand-500 border-slate-300"
+                          className="w-4 h-4 text-brand-700 rounded focus:ring-brand-600 border-slate-300"
                         />
                         <div>
                           <div className="flex items-center gap-2">
@@ -927,13 +1099,13 @@ export default function JobDetail() {
                             </code>
                           </div>
                           {item.sampleUrl && (
-                            <p className="text-[11px] text-slate-400 truncate max-w-md mt-0.5" title={item.sampleUrl}>
+                            <p className="text-[11px] text-slate-500 truncate max-w-md mt-0.5" title={item.sampleUrl}>
                               Sample: {item.sampleUrl}
                             </p>
                           )}
                         </div>
                       </div>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-slate-500">
                         {item.verifiedAt ? new Date(item.verifiedAt).toLocaleDateString() : ''}
                       </span>
                     </div>
@@ -944,6 +1116,8 @@ export default function JobDetail() {
           </div>
         </Card>
       )}
+
+      <MarkdownViewer jobId={jobId} result={markdownResult} onClose={() => setMarkdownResult(null)} />
 
       {/* Delete Confirmation Modal */}
       <Modal

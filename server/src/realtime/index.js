@@ -50,11 +50,34 @@ export async function initRealtime(
     try {
       pubClientInstance = pubClient || createRedisClient();
       subClientInstance = subClient || pubClientInstance.duplicate();
+      for (const client of [pubClientInstance, subClientInstance]) {
+        if (client.listenerCount?.('error') === 0) {
+          client.on('error', (err) => {
+            logger.warn({ err: err?.message }, 'Socket.io Redis adapter client error');
+          });
+        }
+      }
+
+      // Connect before attaching: the adapter subscribes immediately, and with Redis down
+      // those subscribe calls reject with nobody awaiting them (unhandled rejection),
+      // which would trigger the process-level fatal shutdown handler.
+      for (const client of [pubClientInstance, subClientInstance]) {
+        if (client.status === 'wait' || client.status === 'end') {
+          await client.connect();
+        }
+      }
 
       io.adapter(createAdapter(pubClientInstance, subClientInstance));
       logger.info('Socket.io Redis adapter attached successfully');
     } catch (adapterErr) {
       logger.warn({ err: adapterErr?.message }, 'Failed to initialize Socket.io Redis adapter (continuing in standalone mode)');
+      for (const client of [pubClientInstance, subClientInstance]) {
+        try {
+          client?.disconnect();
+        } catch (_) {}
+      }
+      pubClientInstance = null;
+      subClientInstance = null;
     }
   }
 
@@ -106,6 +129,17 @@ export async function initRealtime(
  */
 export function getIO() {
   return ioInstance;
+}
+
+/**
+ * Closes every live socket of a user (on all server instances, through the
+ * Redis adapter). Used when the account is deleted or its password changes.
+ */
+export function disconnectUserSockets(userId, io = ioInstance) {
+  if (!io || !userId) return;
+  try {
+    io.in(`user:${userId}`).disconnectSockets(true);
+  } catch (_) {}
 }
 
 /**

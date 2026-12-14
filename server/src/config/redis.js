@@ -30,10 +30,15 @@ export const getRedisConfig = () => ({
 });
 
 export const createRedisClient = (opts = {}) => {
-  return new Redis({
+  const client = new Redis({
     ...getRedisConfig(),
     ...opts,
   });
+  // Without an 'error' listener ioredis emits unhandled errors on connection failure
+  client.on('error', (err) => {
+    logger.warn({ err: err?.message }, 'Redis client error');
+  });
+  return client;
 };
 
 export const connectRedis = async () => {

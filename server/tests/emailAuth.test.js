@@ -36,7 +36,7 @@ describe('Email Auth Unit Tests (Validation, Handlers & Middlewares)', () => {
 
   describe('Validation Middleware (signupSchema & loginSchema)', () => {
     it('fails validation on invalid email format', async () => {
-      const req = { body: { email: 'not-an-email', password: 'validpassword123' } };
+      const req = { body: { email: 'not-an-email', password: 'validpassword123', acceptTerms: true } };
       const res = mockResponse();
       const next = createNext(req, res);
 
@@ -49,7 +49,7 @@ describe('Email Auth Unit Tests (Validation, Handlers & Middlewares)', () => {
     });
 
     it('fails validation if password is shorter than 8 characters', async () => {
-      const req = { body: { email: 'user@example.com', password: 'short' } };
+      const req = { body: { email: 'user@example.com', password: 'short', acceptTerms: true } };
       const res = mockResponse();
       const next = createNext(req, res);
 
@@ -61,8 +61,21 @@ describe('Email Auth Unit Tests (Validation, Handlers & Middlewares)', () => {
       expect(res.body.details[0].field).toBe('password');
     });
 
+    it('fails validation when the Terms/age consent is missing or not true', async () => {
+      for (const acceptTerms of [undefined, false, 'true']) {
+        const req = { body: { email: 'valid@example.com', password: 'validpassword123', acceptTerms } };
+        const res = mockResponse();
+        const next = createNext(req, res);
+
+        validate(signupSchema)(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.body.details[0].field).toBe('acceptTerms');
+      }
+    });
+
     it('passes validation when inputs are valid', async () => {
-      const req = { body: { email: 'valid@example.com', password: 'validpassword123' } };
+      const req = { body: { email: 'valid@example.com', password: 'validpassword123', acceptTerms: true } };
       const res = mockResponse();
       const next = createNext(req, res);
 
@@ -88,12 +101,20 @@ describe('Email Auth Unit Tests (Validation, Handlers & Middlewares)', () => {
           email: 'newuser@example.com',
           password: 'securepassword123',
           name: 'Jane Doe',
+          acceptTerms: true,
+          termsVersion: '2026-12-14',
         },
       };
       const res = mockResponse();
       const next = jest.fn();
 
       await signupHandler(req, res, next);
+
+      // Consent is recorded with the version the user saw
+      expect(User.create).toHaveBeenCalledWith(
+        expect.objectContaining({ termsVersion: '2026-12-14', termsAcceptedAt: expect.any(Date) })
+      );
+      expect(res.body.user.hasPassword).toBe(true);
 
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.body.success).toBe(true);
@@ -264,9 +285,12 @@ describe('Email Auth Unit Tests (Validation, Handlers & Middlewares)', () => {
       expect(req.user).toBeDefined();
       expect(req.user.email).toBe('me@example.com');
 
-      // Now call getMeHandler with the authenticated user
+      // Now call getMeHandler with the authenticated user (an OAuth-only account: no password)
+      jest.spyOn(User, 'exists').mockResolvedValue(null);
       await getMeHandler(req, res);
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.body.user.hasPassword).toBe(false);
+      expect(res.body.user.passwordHash).toBeUndefined();
       expect(res.body.success).toBe(true);
       expect(res.body.user.email).toBe('me@example.com');
       expect(res.body.user.passwordHash).toBeUndefined();

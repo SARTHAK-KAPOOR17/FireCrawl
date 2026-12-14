@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 export function Button({
   children,
@@ -9,15 +10,16 @@ export function Button({
   loading = false,
   className = '',
   onClick,
+  to,
   ...props
 }) {
   const baseStyles =
     'inline-flex items-center justify-center font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed';
 
   const variants = {
-    primary: 'bg-brand-500 hover:bg-brand-600 text-white focus:ring-brand-400 shadow-sm',
+    primary: 'bg-brand-700 hover:bg-brand-800 text-white focus:ring-brand-600 shadow-sm',
     secondary: 'bg-slate-800 hover:bg-slate-900 text-white focus:ring-slate-700 shadow-sm',
-    outline: 'border border-slate-300 hover:bg-slate-50 text-slate-700 focus:ring-brand-400 bg-white',
+    outline: 'border border-slate-300 hover:bg-slate-50 text-slate-700 focus:ring-brand-600 bg-white',
     danger: 'bg-red-600 hover:bg-red-700 text-white focus:ring-red-500 shadow-sm',
     ghost: 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:ring-slate-300',
   };
@@ -27,6 +29,19 @@ export function Button({
     md: 'text-sm px-4 py-2 gap-2',
     lg: 'text-base px-5 py-2.5 gap-2.5',
   };
+
+  // With `to`, render a link styled as a button (never a <button> nested in a link)
+  if (to) {
+    return (
+      <Link
+        to={to}
+        className={`${baseStyles} ${variants[variant] || variants.primary} ${sizes[size] || sizes.md} ${className}`}
+        {...props}
+      >
+        {children}
+      </Link>
+    );
+  }
 
   return (
     <button

@@ -28,7 +28,7 @@ function JobItemProgressBar({ jobId, isRunning }) {
     <div className="mt-1.5 w-28">
       <div className="w-full bg-blue-100 rounded-full h-1.5 overflow-hidden">
         <div
-          className="bg-brand-500 h-1.5 rounded-full transition-all duration-300"
+          className="bg-brand-700 h-1.5 rounded-full transition-all duration-300"
           style={{ width: `${percent}%` }}
         />
       </div>
@@ -116,12 +116,10 @@ export default function JobsList() {
             Manage your target URLs, extraction rules, and triggered runs.
           </p>
         </div>
-        <Link to="/jobs/new">
-          <Button variant="primary" className="shadow-sm">
+        <Button to="/jobs/new" variant="primary" className="shadow-sm">
             <Plus className="w-4 h-4" />
             Create Job
           </Button>
-        </Link>
       </div>
 
       {/* Main Content */}
@@ -134,12 +132,10 @@ export default function JobsList() {
           title="No jobs yet"
           description="Create your first scraping job by specifying URLs and CSS selectors."
           action={
-            <Link to="/jobs/new">
-              <Button variant="primary">
+            <Button to="/jobs/new" variant="primary">
                 <Plus className="w-4 h-4 mr-2" />
                 Create First Job
               </Button>
-            </Link>
           }
         />
       ) : (
@@ -164,10 +160,10 @@ export default function JobsList() {
                       <td className="px-6 py-4 font-medium text-slate-900">
                         <Link
                           to={`/jobs/${job._id}`}
-                          className="hover:text-brand-600 transition-colors flex items-center gap-2 group"
+                          className="hover:text-brand-800 transition-colors flex items-center gap-2 group"
                         >
                           <span>{job.name}</span>
-                          <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-brand-500 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-500 group-hover:text-brand-800 opacity-0 group-hover:opacity-100 transition-opacity" />
                         </Link>
                       </td>
                       <td className="px-6 py-4">
@@ -181,7 +177,7 @@ export default function JobsList() {
                       </td>
                       <td className="px-6 py-4 text-slate-600">
                         <span className="inline-flex items-center gap-1.5 font-medium">
-                          <Globe className="w-3.5 h-3.5 text-slate-400" />
+                          <Globe className="w-3.5 h-3.5 text-slate-500" />
                           {job.urls?.length || 0}
                         </span>
                       </td>
@@ -193,7 +189,7 @@ export default function JobsList() {
                       </td>
                       <td className="px-6 py-4 text-slate-500 text-xs">
                         <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          <Calendar className="w-3.5 h-3.5 text-slate-500" />
                           {job.createdAt ? new Date(job.createdAt).toLocaleDateString() : '—'}
                         </span>
                       </td>
@@ -206,7 +202,7 @@ export default function JobsList() {
                           onClick={() => handleRunJob(job._id, false)}
                           title="Run job"
                         >
-                          <Play className="w-3 h-3 text-emerald-600 fill-emerald-600" />
+                          <Play className="w-3 h-3 text-emerald-700 fill-emerald-600" />
                           <span className="hidden sm:inline">Run</span>
                         </Button>
 
@@ -221,20 +217,24 @@ export default function JobsList() {
                           <span className="hidden sm:inline">Force</span>
                         </Button>
 
-                        <Link to={`/jobs/${job._id}`}>
-                          <Button variant="ghost" size="sm" title="View Results & Runs">
-                            View
-                          </Button>
+                        {/* A styled link, not a button inside a link: one control, one tab stop */}
+                        <Link
+                          to={`/jobs/${job._id}`}
+                          aria-label={`View results and runs for ${job.name}`}
+                          className="inline-flex items-center justify-center font-medium rounded-lg transition-colors text-xs px-2.5 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
+                        >
+                          View
                         </Link>
 
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={() => setDeleteModalJob(job)}
-                          className="text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                          className="text-rose-700 hover:text-rose-700 hover:bg-rose-50"
                           title="Delete job"
+                          aria-label={`Delete job ${job.name}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </Button>
                       </td>
                     </tr>

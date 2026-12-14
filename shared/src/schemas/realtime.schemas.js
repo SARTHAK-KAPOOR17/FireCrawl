@@ -45,7 +45,7 @@ export const pageBatchSchema = baseEventSchema.extend({
 
 export const runFinishedSchema = baseEventSchema.extend({
   type: z.literal(REALTIME_EVENTS.RUN_FINISHED),
-  status: z.enum(['completed', 'failed']),
+  status: z.enum(['completed', 'failed', 'cancelled']),
   durationMs: z.number().nonnegative(),
   scraped: z.number().nonnegative(),
   failed: z.number().nonnegative(),

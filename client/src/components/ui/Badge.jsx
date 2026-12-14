@@ -36,6 +36,8 @@ export function StatusBadge({ status, className = '' }) {
       return <Badge variant="success" className={className}>Completed</Badge>;
     case 'failed':
       return <Badge variant="danger" className={className}>Failed</Badge>;
+    case 'cancelled':
+      return <Badge variant="warning" className={className}>Cancelled</Badge>;
     case 'idle':
     default:
       return <Badge variant="default" className={className}>Idle</Badge>;

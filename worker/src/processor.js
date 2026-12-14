@@ -1,5 +1,4 @@
 import crypto from 'crypto';
-import axios from 'axios';
 import * as cheerio from 'cheerio';
 import {
   Job,
@@ -14,9 +13,8 @@ import {
   recordOutcomeAndFinalizeRun as defaultRecordOutcome,
   recordCacheHit,
 } from './services/runTracker.js';
-import { getCachedHtml, setCachedHtml } from './services/htmlCache.js';
 import { checkRobotsAllowed } from './services/robotsChecker.js';
-import { acquireDomainRateLimit, extractDomain } from './services/rateLimiter.js';
+import { acquireDomainRateLimit } from './services/rateLimiter.js';
 import { getResultWriter } from './services/resultWriter.js';
 import { getRedisClient } from './config/redis.js';
 import { defaultEventPublisher } from './services/eventPublisher.js';
@@ -24,32 +22,37 @@ import { classifyError } from './exceptions/classifyError.js';
 import { applyRetryPolicy } from './exceptions/retryPolicy.js';
 import { executeAiFallback as defaultExecuteAiFallback } from './services/aiFallbackService.js';
 import { logger } from './utils/logger.js';
+import { extractWithCheerio, extractItems, applyFieldTypes, toEntries } from './extraction.js';
+import { fetchHtml } from './services/pageFetcher.js';
+import { crawlFromPage as defaultCrawlFromPage } from './crawler.js';
+import { createBrowserFetcher } from './services/browserFetcher.js';
+import { getProxyPool } from './services/proxyPool.js';
+import { htmlToMarkdown } from './markdown.js';
+import { extractListWithHealing } from './listHealing.js';
+import { startPageRole } from '@scraper/shared';
 
-function extractWithCheerio($, rawSelector) {
-  if (!rawSelector || typeof rawSelector !== 'string') return null;
-  const trimmed = rawSelector.trim();
-  if (!trimmed) return null;
+// Re-exported for existing callers and tests
+export { extractWithCheerio, extractItems } from './extraction.js';
 
-  if (trimmed.includes('@')) {
-    const atIndex = trimmed.lastIndexOf('@');
-    const cssSelector = trimmed.substring(0, atIndex).trim();
-    const attrName = trimmed.substring(atIndex + 1).trim();
-    const el = $(cssSelector).first();
-    if (el.length > 0) {
-      const attrVal = el.attr(attrName);
-      if (attrVal !== undefined && attrVal !== null) {
-        const val = attrVal.trim();
-        return val.length > 0 ? val : null;
-      }
-    }
-  } else {
-    const el = $(trimmed).first();
-    if (el.length > 0) {
-      const textVal = el.text().trim();
-      return textVal.length > 0 ? textVal : null;
-    }
+/**
+ * Chooses how a page is fetched for a job (extra options for fetchHtml).
+ * Static jobs use the default SSRF-guarded HTTP fetch; dynamic jobs render the
+ * page in a headless browser and cache separately from static fetches.
+ */
+export function fetchStrategyFor(jobData = {}, { proxyPool = getProxyPool() } = {}) {
+  const strategy = jobData.useProxy ? { proxyPool } : {};
+  if (jobData.mode === 'dynamic') {
+    return {
+      ...strategy,
+      fetcher: createBrowserFetcher({ waitForSelector: jobData.waitForSelector || null }),
+      cacheNamespace: 'dynamic',
+    };
   }
-  return null;
+  return strategy;
+}
+
+function hashData(data) {
+  return crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
 }
 
 export async function processScrapeJob(
@@ -63,10 +66,20 @@ export async function processScrapeJob(
     checkRobotsFn = checkRobotsAllowed,
     rateLimiterFn = acquireDomainRateLimit,
     executeAiFallbackFn = defaultExecuteAiFallback,
+    crawlFn = defaultCrawlFromPage,
   } = {}
 ) {
   const { jobId, runId, userId, url, selectors, forceRefresh = false } = job.data;
   const log = logger.child({ jobId, runId, url, attempt: job.attemptsMade + 1 });
+
+  // A cancelled run's remaining pages are dropped without fetching anything
+  try {
+    const run = models.JobRun?.findById ? await models.JobRun.findById(runId) : null;
+    if (run && run.status === 'cancelled') {
+      log.info('Run was cancelled; skipping page');
+      return { outcome: null, skipReason: 'cancelled', cacheHit: false };
+    }
+  } catch (_) {}
 
   try {
     const transitioned = await models.Job.findOneAndUpdate(
@@ -90,51 +103,54 @@ export async function processScrapeJob(
   let isCacheHit = false;
 
   try {
-    let html = null;
-
-    if (!forceRefresh && redis) {
-      html = await getCachedHtml(redis, url, { forceRefresh });
-      if (html) {
-        isCacheHit = true;
-        await recordCacheHit({ runId, models });
-        log.info('HTML cache hit');
-      }
+    // 1-3. Cache, robots.txt, rate limit, then the SSRF-guarded fetch
+    const fetched = await fetchHtml({
+      url,
+      redis,
+      forceRefresh,
+      checkRobotsFn,
+      rateLimiterFn,
+      ...fetchStrategyFor(job.data),
+    });
+    const html = fetched.html;
+    if (fetched.cacheHit) {
+      isCacheHit = true;
+      await recordCacheHit({ runId, models });
+      log.info('HTML cache hit');
     }
 
-    if (!html) {
-      // 1. Check robots.txt (never for cache hits)
-      await checkRobotsFn(url, { redis });
-
-      // 2. Per-domain rate limiter (never for cache hits or robots hits)
-      const domain = extractDomain(url);
-      await rateLimiterFn(redis, domain);
-
-      // 3. Network fetch
-      const response = await axios.get(url, {
-        timeout: 10000,
-        maxRedirects: 5,
-        headers: {
-          'User-Agent':
-            process.env.USER_AGENT ||
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 FireCrawl/1.0',
-        },
-      });
-
-      html = typeof response.data === 'string' ? response.data : String(response.data || '');
-
-      if (redis) {
-        await setCachedHtml(redis, url, html, { status: response.status });
-      }
+    // Crawling: queue the pages this one leads to before recording its outcome,
+    // so the run's page total grows before this page counts as done.
+    const crawl = job.data?.crawl;
+    const pageRole = crawl?.enabled ? job.data.pageRole || startPageRole(crawl) : 'extract';
+    if (crawl?.enabled) {
+      await crawlFn({ jobData: job.data, role: pageRole, html, pageUrl: fetched.finalUrl, redis, models });
     }
+    const navigationOnly = pageRole !== 'extract';
 
-    let data = {};
-    const extractedBy = {};
+    // Markdown of the page's main content, for jobs that ask for it
+    const outputFormat = job.data?.outputFormat || 'fields';
+    const pageMarkdown = !navigationOnly && outputFormat !== 'fields' ? htmlToMarkdown(html, fetched.finalUrl) : null;
 
-    if (scrapeFn !== defaultScrape) {
-      data = await scrapeFn({ url, selectors, html });
-      for (const k of Object.keys(data || {})) {
+    // Each entry becomes one Result: a single entry for whole-page jobs, one per
+    // matched container for jobs with an itemSelector.
+    let items = [];
+    let fieldTypes = job.data?.fieldTypes || null;
+
+    if (navigationOnly) {
+      // Listing pages and sitemaps only lead to other pages: nothing to extract
+    } else if (outputFormat === 'markdown') {
+      if (!pageMarkdown?.markdown) {
+        throw new NoDataExtractedError('The page has no readable content to convert to Markdown');
+      }
+      items = [{ data: {}, extractedBy: {}, itemIndex: null }];
+    } else if (scrapeFn !== defaultScrape) {
+      const data = (await scrapeFn({ url, selectors, html })) || {};
+      const extractedBy = {};
+      for (const k of Object.keys(data)) {
         extractedBy[k] = 'selector';
       }
+      items = [{ data, extractedBy, itemIndex: null }];
     } else {
       let jobDoc = null;
       try {
@@ -149,103 +165,146 @@ export async function processScrapeJob(
           ? Object.fromEntries(jobDoc.suggestedSelectors)
           : jobDoc?.suggestedSelectors || {};
 
+      if (jobDoc?.fieldTypes) fieldTypes = jobDoc.fieldTypes;
+
       const $ = cheerio.load(html);
-      const selectorEntries =
-        selectors instanceof Map
-          ? Array.from(selectors.entries())
-          : typeof selectors?.toJSON === 'function'
-          ? Object.entries(selectors.toJSON())
-          : Object.entries(selectors || {});
+      const selectorEntries = toEntries(selectors);
 
-      // (a) Rule-based Cheerio with user selectors first
-      for (const [field, rawSelector] of selectorEntries) {
-        const val = extractWithCheerio($, rawSelector);
-        if (val !== null) {
-          data[field] = val;
-          extractedBy[field] = 'selector';
-        } else {
-          data[field] = null;
-        }
-      }
+      const itemSelector = (jobDoc?.itemSelector ?? job.data?.itemSelector) || null;
 
-      // (b) Suggested selectors for missing fields
-      for (const [field, val] of Object.entries(data)) {
-        if (val === null && suggestedSelectors[field]?.selector) {
-          const suggestedVal = extractWithCheerio($, suggestedSelectors[field].selector);
-          if (suggestedVal !== null) {
-            data[field] = suggestedVal;
-            extractedBy[field] = 'suggested';
+      if (itemSelector) {
+        // Saved selectors for list jobs are relative to one item
+        items = await extractListWithHealing({
+          $,
+          itemSelector,
+          selectorEntries,
+          suggestedSelectors,
+          aiFallback: hasAiFallback,
+          log,
+          runAi: ({ missingFields, html: itemHtml }) =>
+            executeAiFallbackFn({
+              jobId,
+              runId,
+              userId,
+              url,
+              originalHtml: itemHtml,
+              missingFields,
+              selectors,
+              models,
+              redis,
+            }),
+        });
+      } else {
+        const data = {};
+        const extractedBy = {};
+
+        // (a) Rule-based Cheerio with user selectors first
+        for (const [field, rawSelector] of selectorEntries) {
+          const val = extractWithCheerio($, rawSelector);
+          if (val !== null) {
+            data[field] = val;
+            extractedBy[field] = 'selector';
+          } else {
+            data[field] = null;
           }
         }
-      }
 
-      // (c) AI fallback for remaining missing fields
-      const missingFields = Object.keys(data).filter((f) => data[f] === null);
-      if (missingFields.length > 0 && hasAiFallback) {
-        try {
-          const aiResult = await executeAiFallbackFn({
-            jobId,
-            runId,
-            userId,
-            url,
-            originalHtml: html,
-            missingFields,
-            selectors,
-            models,
-            redis,
-          });
-
-          if (aiResult?.values) {
-            for (const field of missingFields) {
-              if (aiResult.values[field] !== undefined && aiResult.values[field] !== null) {
-                data[field] = aiResult.values[field];
-                extractedBy[field] = 'ai';
-              }
+        // (b) Suggested selectors for missing fields
+        for (const [field, val] of Object.entries(data)) {
+          if (val === null && suggestedSelectors[field]?.selector) {
+            const suggestedVal = extractWithCheerio($, suggestedSelectors[field].selector);
+            if (suggestedVal !== null) {
+              data[field] = suggestedVal;
+              extractedBy[field] = 'suggested';
             }
           }
-        } catch (aiErr) {
-          if (aiErr instanceof AiQuotaExceededError) {
-            log.warn({ userId, runId }, 'AI quota exceeded; skipping AI fallback');
-          } else {
-            log.warn({ err: aiErr.message, code: aiErr.code }, 'AI extraction failed');
-          }
+        }
 
-          const hasAnyData = Object.values(data).some((v) => v !== null);
-          if (!hasAnyData) {
-            throw aiErr;
+        // (c) AI fallback for remaining missing fields
+        const missingFields = Object.keys(data).filter((f) => data[f] === null);
+        if (missingFields.length > 0 && hasAiFallback) {
+          try {
+            const aiResult = await executeAiFallbackFn({
+              jobId,
+              runId,
+              userId,
+              url,
+              originalHtml: html,
+              missingFields,
+              selectors,
+              models,
+              redis,
+            });
+
+            if (aiResult?.values) {
+              for (const field of missingFields) {
+                if (aiResult.values[field] !== undefined && aiResult.values[field] !== null) {
+                  data[field] = aiResult.values[field];
+                  extractedBy[field] = 'ai';
+                }
+              }
+            }
+          } catch (aiErr) {
+            if (aiErr instanceof AiQuotaExceededError) {
+              log.warn({ userId, runId }, 'AI quota exceeded; skipping AI fallback');
+            } else {
+              log.warn({ err: aiErr.message, code: aiErr.code }, 'AI extraction failed');
+            }
+
+            const hasAnyData = Object.values(data).some((v) => v !== null);
+            if (!hasAnyData) {
+              throw aiErr;
+            }
           }
         }
-      }
 
-      const hasAnyData = Object.values(data).some((v) => v !== null);
-      if (!hasAnyData) {
-        throw new NoDataExtractedError('Page returned no data for all fields');
+        const hasAnyData = Object.values(data).some((v) => v !== null);
+        if (!hasAnyData) {
+          throw new NoDataExtractedError('Page returned no data for all fields');
+        }
+        items = [{ data, extractedBy, itemIndex: null }];
       }
     }
 
-    const contentHash = crypto
-      .createHash('sha256')
-      .update(JSON.stringify(data))
-      .digest('hex');
+    // Convert values to their field types (numbers, absolute URLs, ISO dates)
+    if (fieldTypes) {
+      items = items.map((item) => ({ ...item, data: applyFieldTypes(item.data, fieldTypes, fetched.finalUrl) }));
+    }
 
-    // 4. Batched write to database
-    const writeResult = await resultWriter.add({
-      jobId,
-      userId,
-      url,
-      data,
-      meta: { extractedBy },
-      contentHash,
-      scrapedAt: new Date(),
-    });
+    // 4. Batched write to database (all items from this page share scrapedAt)
+    const scrapedAt = new Date();
+    const writeResults = await Promise.all(
+      items.map(({ data, extractedBy, itemIndex }) =>
+        resultWriter.add({
+          jobId,
+          userId,
+          url,
+          data,
+          meta: pageMarkdown
+            ? { extractedBy, title: pageMarkdown.title, markdownTruncated: pageMarkdown.truncated }
+            : { extractedBy },
+          itemIndex,
+          runId,
+          ...(pageMarkdown ? { markdown: pageMarkdown.markdown, markdownChars: pageMarkdown.markdown.length } : {}),
+          // Markdown is part of what "changed" means for jobs that store it
+          contentHash: hashData(pageMarkdown ? { data, markdown: pageMarkdown.markdown } : data),
+          scrapedAt,
+        })
+      )
+    );
 
-    if (writeResult === 'duplicate') {
+    const insertedCount = writeResults.filter((r) => r !== 'duplicate').length;
+    if (navigationOnly) {
+      outcome = 'skipped';
+      skipReason = 'navigation';
+      log.info({ role: pageRole }, 'Crawl navigation page processed');
+    } else if (insertedCount === 0) {
       outcome = 'skipped';
       skipReason = 'duplicate';
-      log.info({ contentHash }, 'Duplicate content detected; marked as skipped');
+      log.info({ items: items.length }, 'Duplicate content detected; marked as skipped');
     } else {
       outcome = 'scraped';
-      log.info({ contentHash }, 'Successfully scraped and stored result');
+      log.info({ items: items.length, inserted: insertedCount }, 'Successfully scraped and stored result');
     }
   } catch (rawErr) {
     const err = classifyError(rawErr);

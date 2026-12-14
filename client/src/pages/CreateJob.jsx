@@ -1,15 +1,31 @@
-import React, { useState, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useNavigate, useParams, Link } from 'react-router-dom';
 import api from '../api/axios';
 import { useToast } from '../context/ToastContext';
 import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { Plus, Trash2, ArrowLeft, Info, HelpCircle, Sparkles } from 'lucide-react';
+import { SelectorPreview } from '../components/SelectorPreview';
+import { ScheduleField } from '../components/ScheduleField';
+import { CrawlField, crawlError } from '../components/CrawlField';
+
+// Fields of a job that are edited through the advanced options section
+// Field types are edited per selector row (see collectRules), not here
+const ADVANCED_KEYS = ['schedule', 'scheduleTimezone', 'crawl', 'waitForSelector', 'outputFormat', 'webhookUrl', 'useProxy'];
+function pickAdvanced(job) {
+  const out = {};
+  for (const k of ADVANCED_KEYS) if (job[k] !== undefined && job[k] !== null) out[k] = job[k];
+  return out;
+}
 
 export default function CreateJob() {
   const navigate = useNavigate();
   const toast = useToast();
+  // /jobs/:id/edit reuses this form for editing
+  const { id: editId } = useParams();
+  const isEdit = Boolean(editId);
+  const [loadingJob, setLoadingJob] = useState(isEdit);
 
   const [name, setName] = useState('');
   const [rawUrls, setRawUrls] = useState('');
@@ -17,11 +33,72 @@ export default function CreateJob() {
     { key: 'title', value: 'h1' },
     { key: 'price', value: '.price' },
   ]);
+  const [itemSelector, setItemSelector] = useState('');
   const [mode, setMode] = useState('static');
   const [aiFallback, setAiFallback] = useState(false);
   const [runNow, setRunNow] = useState(true);
   const [loading, setLoading] = useState(false);
   const [formErrors, setFormErrors] = useState({});
+
+  // Advanced options (crawl, schedule, output, webhook) live in this object so the
+  // create and edit flows share one place for loading and saving them.
+  const [advanced, setAdvanced] = useState({});
+  const extraPayload = () => advanced;
+  const applyJobToExtraState = (j) => setAdvanced(pickAdvanced(j));
+
+  // Current extraction rules from the form (blank rows ignored); shared by submit and preview
+  const collectRules = () => {
+    const selectorsObj = {};
+    const fieldTypes = {};
+    for (const { key, value, type } of selectors) {
+      if (!key.trim() || !value.trim()) continue;
+      selectorsObj[key.trim()] = value.trim();
+      if (type && type !== 'text') fieldTypes[key.trim()] = type;
+    }
+    return {
+      selectors: selectorsObj,
+      fieldTypes,
+      itemSelector: itemSelector.trim() || null,
+      mode,
+      waitForSelector: mode === 'dynamic' ? advanced.waitForSelector?.trim() || null : null,
+      useProxy: Boolean(advanced.useProxy),
+    };
+  };
+
+  useEffect(() => {
+    if (!isEdit) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await api.get(`/jobs/${editId}`);
+        if (cancelled) return;
+        const j = data.job;
+        setName(j.name || '');
+        setRawUrls((j.urls || []).join('\n'));
+        setSelectors(
+          Object.entries(j.selectors || {}).map(([key, value]) => ({
+            key,
+            value,
+            type: j.fieldTypes?.[key] || 'text',
+          }))
+        );
+        setItemSelector(j.itemSelector || '');
+        setMode(j.mode || 'static');
+        setAiFallback(Boolean(j.aiFallback));
+        setRunNow(false);
+        applyJobToExtraState?.(j);
+      } catch (err) {
+        toast.error(err.friendlyMessage || 'Could not load this job');
+        navigate('/jobs');
+      } finally {
+        if (!cancelled) setLoadingJob(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId]);
 
   // Parse and validate URLs on the client
   const { validUrls, invalidCount, totalCount } = useMemo(() => {
@@ -85,9 +162,11 @@ export default function CreateJob() {
       errors.urls = 'Maximum of 500 URLs allowed per job';
     }
 
-    // Build selectors object
+    // Build selectors object (Markdown-only jobs need none, so blank rows are ignored there)
+    const outputFormat = advanced.outputFormat || 'fields';
     const selectorsObj = {};
     for (const { key, value } of selectors) {
+      if (outputFormat === 'markdown' && !key.trim() && !value.trim()) continue;
       if (!key.trim() || !value.trim()) {
         errors.selectors = 'All field names and selectors must be non-empty';
         break;
@@ -95,8 +174,18 @@ export default function CreateJob() {
       selectorsObj[key.trim()] = value.trim();
     }
 
-    if (Object.keys(selectorsObj).length === 0) {
+    if (Object.keys(selectorsObj).length === 0 && outputFormat !== 'markdown') {
       errors.selectors = 'Please provide at least 1 valid selector pair';
+    }
+    if (outputFormat !== 'fields' && itemSelector.trim()) {
+      errors.itemSelector = 'Markdown output covers whole pages: clear the item selector or choose "Fields only".';
+      toast.error(errors.itemSelector);
+    }
+
+    const crawlProblem = crawlError(advanced.crawl);
+    if (crawlProblem) {
+      errors.crawl = crawlProblem;
+      toast.error(crawlProblem);
     }
 
     setFormErrors(errors);
@@ -110,12 +199,22 @@ export default function CreateJob() {
         name: name.trim(),
         urls: validUrls,
         selectors: selectorsObj,
-        mode: 'static',
+        fieldTypes: collectRules().fieldTypes,
+        itemSelector: itemSelector.trim() || null,
+        mode,
         aiFallback,
-        runNow,
+        ...extraPayload(),
       };
 
-      const response = await api.post('/jobs', payload);
+      if (isEdit) {
+        await api.patch(`/jobs/${editId}`, payload);
+        if (runNow) await api.post(`/jobs/${editId}/run`, {});
+        toast.success(runNow ? 'Job saved and run started' : 'Job saved');
+        navigate(`/jobs/${editId}`);
+        return;
+      }
+
+      const response = await api.post('/jobs', { ...payload, runNow });
       toast.success('Job created successfully!');
 
       const createdJob = response.data?.job;
@@ -125,11 +224,19 @@ export default function CreateJob() {
         navigate('/jobs');
       }
     } catch (err) {
-      toast.error(err.friendlyMessage || 'Failed to create job');
+      toast.error(err.friendlyMessage || (isEdit ? 'Failed to save job' : 'Failed to create job'));
     } finally {
       setLoading(false);
     }
   };
+
+  if (loadingJob) {
+    return (
+      <div className="flex justify-center py-20" role="status" aria-live="polite">
+        Loading job…
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -147,7 +254,7 @@ export default function CreateJob() {
       <form onSubmit={handleSubmit}>
         <Card>
           <CardHeader>
-            <CardTitle>Create Scraping Job</CardTitle>
+            <CardTitle>{isEdit ? 'Edit Scraping Job' : 'Create Scraping Job'}</CardTitle>
             <CardDescription>
               Configure target URLs and CSS selectors for automated extraction.
             </CardDescription>
@@ -173,15 +280,15 @@ export default function CreateJob() {
                 <span
                   className={`text-xs font-medium ${
                     validUrls.length > 500
-                      ? 'text-red-600 font-bold'
+                      ? 'text-red-700 font-bold'
                       : validUrls.length > 0
                       ? 'text-slate-600'
-                      : 'text-slate-400'
+                      : 'text-slate-500'
                   }`}
                 >
                   {validUrls.length} / 500 valid URLs
                   {invalidCount > 0 && (
-                    <span className="text-amber-600 ml-1">({invalidCount} invalid)</span>
+                    <span className="text-amber-700 ml-1">({invalidCount} invalid)</span>
                   )}
                 </span>
               </div>
@@ -191,13 +298,40 @@ export default function CreateJob() {
                 value={rawUrls}
                 onChange={(e) => setRawUrls(e.target.value)}
                 placeholder="https://books.toscrape.com/catalogue/page-1.html&#10;https://books.toscrape.com/catalogue/page-2.html"
-                className={`w-full px-3.5 py-2.5 text-sm font-mono bg-white border rounded-lg shadow-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors ${
+                className={`w-full px-3.5 py-2.5 text-sm font-mono bg-white border rounded-lg shadow-sm placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600 transition-colors ${
                   formErrors.urls ? 'border-red-300 ring-1 ring-red-500' : 'border-slate-300'
                 }`}
               />
-              {formErrors.urls && <p className="text-xs text-red-600 mt-1">{formErrors.urls}</p>}
+              {formErrors.urls && <p className="text-xs text-red-700 mt-1">{formErrors.urls}</p>}
               <p className="text-xs text-slate-500">
                 Enter up to 500 valid http:// or https:// URLs.
+              </p>
+            </div>
+
+            {/* Item Selector (list extraction) */}
+            <div className="space-y-1.5">
+              <label htmlFor="item-selector" className="block text-sm font-medium text-slate-700">
+                Item Selector <span className="font-normal text-slate-500">(optional, for lists)</span>
+              </label>
+              <input
+                id="item-selector"
+                type="text"
+                value={itemSelector}
+                onChange={(e) => setItemSelector(e.target.value)}
+                placeholder="e.g. article.product_pod"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
+              />
+              <p className="text-xs text-slate-500">
+                {itemSelector.trim() ? (
+                  <>
+                    Each element matching this selector becomes its own result row, and the field
+                    selectors below are applied inside it. Use{' '}
+                    <code className="bg-slate-100 px-1 rounded font-mono">@href</code> alone to read an
+                    attribute of the item itself.
+                  </>
+                ) : (
+                  'Leave empty to extract one row per page. Set it to scrape every product, post, or row on a listing page.'
+                )}
               </p>
             </div>
 
@@ -221,7 +355,7 @@ export default function CreateJob() {
 
               {/* Selector attribute tip banner */}
               <div className="p-3 bg-amber-50/80 border border-amber-200/80 rounded-lg flex items-start gap-2.5 text-xs text-amber-900">
-                <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
                 <div>
                   <strong className="font-semibold">Attribute Extraction:</strong> Use the{' '}
                   <code className="bg-amber-100/80 px-1 py-0.5 rounded font-mono">selector@attr</code>{' '}
@@ -241,8 +375,9 @@ export default function CreateJob() {
                         value={item.key}
                         onChange={(e) => handleSelectorChange(index, 'key', e.target.value)}
                         placeholder="Field name (e.g. title)"
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 placeholder:text-slate-400"
-                        required
+                        aria-label={`Field ${index + 1} name`}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
+                        required={(advanced.outputFormat || 'fields') !== 'markdown'}
                       />
                     </div>
                     <div className="flex-1">
@@ -251,26 +386,69 @@ export default function CreateJob() {
                         value={item.value}
                         onChange={(e) => handleSelectorChange(index, 'value', e.target.value)}
                         placeholder="CSS Selector (e.g. h1 or a@href)"
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 placeholder:text-slate-400"
-                        required
+                        aria-label={`Field ${index + 1} CSS selector`}
+                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
+                        required={(advanced.outputFormat || 'fields') !== 'markdown'}
                       />
                     </div>
+                    <select
+                      value={item.type || 'text'}
+                      onChange={(e) => handleSelectorChange(index, 'type', e.target.value)}
+                      aria-label={`Field ${index + 1} type`}
+                      title="Convert the value to this type"
+                      className="px-2 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600"
+                    >
+                      <option value="text">Text</option>
+                      <option value="number">Number</option>
+                      <option value="url">URL</option>
+                      <option value="date">Date</option>
+                    </select>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       onClick={() => handleRemoveSelector(index)}
-                      className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-2"
+                      className="text-slate-500 hover:text-red-700 hover:bg-red-50 p-2"
                       title="Remove field"
+                      aria-label={`Remove field ${index + 1}${item.key ? ` (${item.key})` : ''}`}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </Button>
                   </div>
                 ))}
               </div>
               {formErrors.selectors && (
-                <p className="text-xs text-red-600 mt-1">{formErrors.selectors}</p>
+                <p className="text-xs text-red-700 mt-1">{formErrors.selectors}</p>
               )}
+              <p className="text-xs text-slate-500">
+                Types convert values: <strong>Number</strong> turns &ldquo;£1,234.50&rdquo; into 1234.5,{' '}
+                <strong>URL</strong> makes relative links absolute, <strong>Date</strong> stores an ISO date.
+              </p>
+
+              <SelectorPreview urls={validUrls} getRules={collectRules} />
+            </div>
+
+            {/* Output */}
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <label htmlFor="output-format" className="block text-sm font-medium text-slate-700">
+                Output
+              </label>
+              <select
+                id="output-format"
+                value={advanced.outputFormat || 'fields'}
+                onChange={(e) => setAdvanced((a) => ({ ...a, outputFormat: e.target.value }))}
+                aria-describedby="output-format-help"
+                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600"
+              >
+                <option value="fields">Fields only (from your selectors)</option>
+                <option value="markdown">Markdown only (the page&rsquo;s main content)</option>
+                <option value="both">Fields and Markdown</option>
+              </select>
+              <p id="output-format-help" className="text-xs text-slate-500">
+                Markdown keeps a page&rsquo;s readable content (headings, text, links, tables), useful for search
+                indexes and AI tools. It works on whole pages, so it cannot be combined with an item selector.
+                {(advanced.outputFormat || 'fields') === 'markdown' && ' Field selectors are optional.'}
+              </p>
             </div>
 
             {/* Scraping Mode Toggle */}
@@ -284,27 +462,60 @@ export default function CreateJob() {
                     value="static"
                     checked={mode === 'static'}
                     onChange={() => setMode('static')}
-                    className="text-brand-600 focus:ring-brand-500"
+                    className="text-brand-700 focus:ring-brand-600"
                   />
                   <span>Static (Fast HTML + Cheerio)</span>
                 </label>
 
-                <div className="relative group flex items-center gap-2">
-                  <label className="flex items-center gap-2 text-sm text-slate-400 cursor-not-allowed">
-                    <input
-                      type="radio"
-                      name="mode"
-                      value="dynamic"
-                      disabled
-                      className="text-slate-300"
-                    />
-                    <span>Dynamic (Headless Browser)</span>
-                  </label>
-                  <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200">
-                    Coming Soon
-                  </span>
-                </div>
+                <label className="flex items-center gap-2 cursor-pointer text-sm font-medium text-slate-800">
+                  <input
+                    type="radio"
+                    name="mode"
+                    value="dynamic"
+                    checked={mode === 'dynamic'}
+                    onChange={() => setMode('dynamic')}
+                    className="text-brand-700 focus:ring-brand-600"
+                  />
+                  <span>Dynamic (Headless Browser)</span>
+                </label>
               </div>
+              {mode === 'dynamic' && (
+                <div className="pl-1 space-y-1">
+                  <p className="text-xs text-slate-500">
+                    Renders each page in Chrome so content added by JavaScript is visible. Slower than static mode; use
+                    it only for sites that need it.
+                  </p>
+                  <label htmlFor="wait-for" className="block text-xs font-medium text-slate-700 pt-1">
+                    Wait for element <span className="font-normal text-slate-500">(optional)</span>
+                  </label>
+                  <input
+                    id="wait-for"
+                    type="text"
+                    value={advanced.waitForSelector || ''}
+                    onChange={(e) => setAdvanced((a) => ({ ...a, waitForSelector: e.target.value }))}
+                    placeholder="e.g. div.quote"
+                    className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Proxy */}
+            <div className="pt-2 border-t border-slate-100 space-y-1">
+              <label className="flex items-center gap-2.5 cursor-pointer text-sm text-slate-700 font-medium select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(advanced.useProxy)}
+                  onChange={(e) => setAdvanced((a) => ({ ...a, useProxy: e.target.checked }))}
+                  aria-describedby="proxy-help"
+                  className="w-4 h-4 text-brand-700 rounded border-slate-300 focus:ring-brand-600"
+                />
+                <span>Fetch through a proxy</span>
+              </label>
+              <p id="proxy-help" className="text-xs text-slate-500 pl-6">
+                Uses the proxies configured on the worker (PROXY_URLS), rotating between them. If none are configured, pages
+                fail instead of being fetched directly.
+              </p>
             </div>
 
             {/* AI Fallback Option */}
@@ -314,21 +525,65 @@ export default function CreateJob() {
                   type="checkbox"
                   checked={aiFallback}
                   onChange={(e) => setAiFallback(e.target.checked)}
-                  className="w-4 h-4 text-brand-600 rounded focus:ring-brand-500 border-slate-300"
+                  className="w-4 h-4 text-brand-700 rounded focus:ring-brand-600 border-slate-300"
                 />
                 <span className="flex items-center gap-1.5">
                   <span>Enable AI Fallback (Self-healing extraction)</span>
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                 </span>
               </label>
               {aiFallback && (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-xs text-amber-900">
-                  <Sparkles className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                  <Sparkles className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
                   <div>
                     AI fallback uses Gemini to extract fields that selectors miss. Higher accuracy, small token cost.
+                    {itemSelector.trim() && (
+                      <p className="mt-1 font-medium">
+                        Not applied to item lists yet: with an item selector, only your selectors are used.
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Crawling */}
+            <div className="pt-2 border-t border-slate-100">
+              <CrawlField
+                value={advanced.crawl}
+                onChange={(crawl) => setAdvanced((a) => ({ ...a, crawl }))}
+                error={crawlError(advanced.crawl)}
+              />
+            </div>
+
+            {/* Schedule */}
+            <div className="pt-2 border-t border-slate-100">
+              <ScheduleField
+                schedule={advanced.schedule || null}
+                timezone={advanced.scheduleTimezone}
+                onChange={(schedule, scheduleTimezone) =>
+                  setAdvanced((a) => ({ ...a, schedule, scheduleTimezone }))
+                }
+              />
+            </div>
+
+            {/* Webhook */}
+            <div className="pt-2 border-t border-slate-100 space-y-1">
+              <label htmlFor="webhook-url" className="block text-sm font-medium text-slate-700">
+                Webhook URL <span className="font-normal text-slate-500">(optional)</span>
+              </label>
+              <input
+                id="webhook-url"
+                type="url"
+                value={advanced.webhookUrl || ''}
+                onChange={(e) => setAdvanced((a) => ({ ...a, webhookUrl: e.target.value }))}
+                placeholder="https://example.com/hooks/firecrawl"
+                aria-describedby="webhook-help"
+                className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-600 placeholder:text-slate-500"
+              />
+              <p id="webhook-help" className="text-xs text-slate-500">
+                We POST a signed summary here whenever a run ends. The signing secret is on the job&rsquo;s Settings tab.
+              </p>
             </div>
 
             {/* Run Immediately Option */}
@@ -338,19 +593,17 @@ export default function CreateJob() {
                   type="checkbox"
                   checked={runNow}
                   onChange={(e) => setRunNow(e.target.checked)}
-                  className="w-4 h-4 text-brand-600 rounded focus:ring-brand-500 border-slate-300"
+                  className="w-4 h-4 text-brand-700 rounded focus:ring-brand-600 border-slate-300"
                 />
-                <span>Trigger scrape run immediately after saving</span>
+                <span>{isEdit ? 'Run the job after saving' : 'Trigger scrape run immediately after saving'}</span>
               </label>
             </div>
           </CardContent>
 
           <CardFooter>
-            <Link to="/jobs">
-              <Button variant="outline">Cancel</Button>
-            </Link>
+            <Button to={isEdit ? `/jobs/${editId}` : '/jobs'} variant="outline">Cancel</Button>
             <Button type="submit" variant="primary" loading={loading}>
-              Create & Save Job
+              {isEdit ? 'Save Changes' : 'Create & Save Job'}
             </Button>
           </CardFooter>
         </Card>

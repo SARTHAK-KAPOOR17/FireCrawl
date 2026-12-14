@@ -1,5 +1,6 @@
 import { AuthenticationError, User } from '@scraper/shared';
 import { verifyToken } from '../utils/jwt.js';
+import { isTokenStale } from '../modules/auth/emailFlows.js';
 import { logger } from '../utils/logger.js';
 
 /**
@@ -30,6 +31,9 @@ export async function socketAuthMiddleware(socket, next) {
     const user = await User.findById(decoded.userId).select('-passwordHash');
     if (!user) {
       return next(new AuthenticationError('User not found'));
+    }
+    if (isTokenStale(decoded, user)) {
+      return next(new AuthenticationError('Session ended by a password change'));
     }
 
     socket.data.user = user;

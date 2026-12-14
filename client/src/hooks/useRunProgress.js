@@ -36,7 +36,7 @@ export function useRunProgress(
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  const isFinished = status === 'completed' || status === 'failed';
+  const isFinished = status === 'completed' || status === 'failed' || status === 'cancelled';
 
   const calculatePercent = useCallback((s, f, sk, tot) => {
     if (!tot || tot <= 0) return 0;
@@ -61,7 +61,7 @@ export function useRunProgress(
         setTotal(latest.totalUrls || 0);
         setCacheHits(latest.cacheHits || 0);
 
-        if (latest.status === 'completed' || latest.status === 'failed') {
+        if (latest.status === 'completed' || latest.status === 'failed' || latest.status === 'cancelled') {
           if (onCompleteRef.current) {
             onCompleteRef.current(latest);
           }
@@ -81,7 +81,7 @@ export function useRunProgress(
           setSkipped(latest.pagesSkipped || 0);
           setTotal(latest.totalUrls || 0);
           setCacheHits(latest.cacheHits || 0);
-          if (latest.status === 'completed' || latest.status === 'failed') {
+          if (latest.status === 'completed' || latest.status === 'failed' || latest.status === 'cancelled') {
             if (onCompleteRef.current) {
               onCompleteRef.current(latest);
             }
@@ -222,7 +222,7 @@ export function useRunProgress(
     const intervalId = setInterval(async () => {
       if (document.hidden) return; // Pause polling when document is hidden
       const latest = await fetchSnapshot();
-      if (latest && (latest.status === 'completed' || latest.status === 'failed')) {
+      if (latest && (latest.status === 'completed' || latest.status === 'failed' || latest.status === 'cancelled')) {
         setIsPolling(false);
         clearInterval(intervalId);
       }

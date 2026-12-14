@@ -667,7 +667,7 @@ describe('Phase 6: AI Fallback & Self-Healing Selectors Test Suite', () => {
           $set: { 'selectors.title': 'h2.new-title' },
           $unset: { 'suggestedSelectors.title': '' },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
     });
 
@@ -692,7 +692,7 @@ describe('Phase 6: AI Fallback & Self-Healing Selectors Test Suite', () => {
       expect(Job.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: '507f1f77bcf86cd799439033', userId: userA._id },
         { $set: { suggestedSelectors: expect.anything() } },
-        { new: true }
+        { returnDocument: 'after' }
       );
     });
 
