@@ -41,4 +41,18 @@ describe('rateLimit middleware', () => {
     expect((await run(rateLimit({ name: 't', limit: 1, windowSeconds: 60, redis: broken }))).err).toBeUndefined();
     expect((await run(rateLimit({ name: 't', limit: () => 0, windowSeconds: 60, redis: broken }))).err).toBeUndefined();
   });
+
+  it('does not wait for Redis while it is reconnecting', async () => {
+    const hanging = { status: 'reconnecting', incr: () => new Promise(() => {}), expire: async () => 1 };
+    const started = Date.now();
+    expect((await run(rateLimit({ name: 't', limit: 1, windowSeconds: 60, redis: hanging }))).err).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(200);
+  });
+
+  it('gives up on a Redis that never answers', async () => {
+    const silent = { status: 'ready', incr: () => new Promise(() => {}), expire: async () => 1 };
+    const started = Date.now();
+    expect((await run(rateLimit({ name: 't', limit: 1, windowSeconds: 60, redis: silent }))).err).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
 });

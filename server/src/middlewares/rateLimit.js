@@ -2,15 +2,38 @@ import crypto from 'crypto';
 import { RateLimitError } from '@scraper/shared';
 import { logger } from '../utils/logger.js';
 
+// How long a request may wait on Redis before the limiter steps aside
+const REDIS_WAIT_MS = 1000;
+// One warning per limiter per minute while Redis is down, not one per request
+const WARN_EVERY_MS = 60_000;
+
+// ioredis queues commands and retries while it reconnects, which can hold a
+// request for many seconds; resolve to null instead of waiting that long.
+function withinTime(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Fixed-window rate limiter stored in Redis, so limits hold across every API
- * instance. If Redis is unreachable the request is allowed (and logged):
- * an outage of the limiter should not take sign-in down with it.
+ * instance. If Redis is down, slow or failing, the request is allowed at once
+ * (and logged): an outage of the limiter should not take sign-in down with it.
  *
  * rateLimit({ name, limit, windowSeconds, key: (req) => string })
  */
 export function rateLimit({ name, limit, windowSeconds, key = (req) => req.ip, redis: injected = null }) {
   let redisPromise = injected ? Promise.resolve(injected) : null;
+  let lastWarning = 0;
+  const allowWithoutLimit = (next, reason) => {
+    if (Date.now() - lastWarning > WARN_EVERY_MS) {
+      lastWarning = Date.now();
+      logger.warn({ reason, limiter: name }, 'Rate limiter unavailable; allowing requests');
+    }
+    return next();
+  };
   const getRedis = () => {
     if (!redisPromise) redisPromise = import('../config/redis.js').then((m) => m.redis);
     return redisPromise;
@@ -28,11 +51,15 @@ export function rateLimit({ name, limit, windowSeconds, key = (req) => req.ip, r
     let count;
     try {
       const redis = await getRedis();
-      count = await redis.incr(redisKey);
-      if (count === 1) await redis.expire(redisKey, windowSeconds + 1);
+      // A real client reports its connection state; skip straight away when it isn't ready
+      if (redis.status !== undefined && redis.status !== 'ready') {
+        return allowWithoutLimit(next, `Redis ${redis.status}`);
+      }
+      count = await withinTime(redis.incr(redisKey), REDIS_WAIT_MS);
+      if (count === null) return allowWithoutLimit(next, 'Redis did not answer in time');
+      if (count === 1) redis.expire(redisKey, windowSeconds + 1).catch(() => {});
     } catch (err) {
-      logger.warn({ err: err.message, limiter: name }, 'Rate limiter unavailable; allowing request');
-      return next();
+      return allowWithoutLimit(next, err.message);
     }
 
     res.setHeader('RateLimit-Limit', String(max));
