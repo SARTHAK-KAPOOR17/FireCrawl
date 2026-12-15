@@ -30,8 +30,9 @@ export function normalizeError(err) {
   }
 
   // 1. Zod validation error
+  // Zod 4 reports problems in `issues` (Zod 3 also had `errors`)
   if (err.name === 'ZodError' || Array.isArray(err.errors)) {
-    const details = err.errors?.map((e) => ({
+    const details = (err.issues || err.errors)?.map((e) => ({
       field: Array.isArray(e.path) ? e.path.join('.') : e.path,
       message: e.message,
     }));

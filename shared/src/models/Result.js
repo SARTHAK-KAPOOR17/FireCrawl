@@ -20,6 +20,26 @@ const resultSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: {},
     },
+    // Position of the item on its page when the job uses an itemSelector; null otherwise
+    // Page content as Markdown, for jobs with outputFormat "markdown" or "both"
+    markdown: {
+      type: String,
+      default: undefined,
+    },
+    markdownChars: {
+      type: Number,
+      default: undefined,
+    },
+    // The run that stored this version (results are only stored when new or changed)
+    runId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'JobRun',
+      default: null,
+    },
+    itemIndex: {
+      type: Number,
+      default: null,
+    },
     contentHash: {
       type: String,
       required: true,
@@ -27,6 +47,19 @@ const resultSchema = new mongoose.Schema(
     scrapedAt: {
       type: Date,
       default: Date.now,
+    },
+    meta: {
+      extractedBy: {
+        type: Map,
+        of: {
+          type: String,
+          enum: ['selector', 'suggested', 'ai'],
+        },
+        default: () => new Map(),
+      },
+      // Page title and whether the Markdown was cut at the size limit (Markdown jobs)
+      title: { type: String, default: undefined },
+      markdownTruncated: { type: Boolean, default: undefined },
     },
   },
   {

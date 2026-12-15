@@ -21,6 +21,26 @@ redis.on('error', (err) => {
   logger.error({ err: err.message }, 'Redis connection error');
 });
 
+export const getRedisConfig = () => ({
+  host: redisHost,
+  port: redisPort,
+  password: redisPassword,
+  lazyConnect: true,
+  maxRetriesPerRequest: 3,
+});
+
+export const createRedisClient = (opts = {}) => {
+  const client = new Redis({
+    ...getRedisConfig(),
+    ...opts,
+  });
+  // Without an 'error' listener ioredis emits unhandled errors on connection failure
+  client.on('error', (err) => {
+    logger.warn({ err: err?.message }, 'Redis client error');
+  });
+  return client;
+};
+
 export const connectRedis = async () => {
   try {
     await redis.connect();

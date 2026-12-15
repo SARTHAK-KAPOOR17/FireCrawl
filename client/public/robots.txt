@@ -1,0 +1,9 @@
+# The public pages are the sign-in page and the policies; everything else needs an account.
+User-agent: *
+Allow: /login
+Allow: /privacy
+Allow: /terms
+Allow: /cookies
+Allow: /refunds
+Allow: /contact
+Disallow: /

@@ -76,7 +76,9 @@ export class ResultWriter {
         for (let i = 0; i < batch.length; i++) {
           const writeErr = errorByIndex.get(i);
           if (writeErr) {
-            if (writeErr.code === 11000) {
+            // Mongoose wraps driver write errors; the code may sit on .err rather than the entry
+            const writeCode = writeErr.code ?? writeErr.err?.code;
+            if (writeCode === 11000) {
               batch[i].resolve('duplicate');
             } else {
               batch[i].reject(writeErr);

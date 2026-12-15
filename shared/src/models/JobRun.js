@@ -63,11 +63,52 @@ const jobRunSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Crawl pages used only to find other pages (listings, sitemaps); counted in pagesSkipped
+    navigationPages: {
+      type: Number,
+      default: 0,
+    },
+    // Delivery of the job's webhook for this run
+    webhook: {
+      status: { type: String, enum: ['retrying', 'delivered', 'failed'], default: undefined },
+      attempts: { type: Number, default: undefined },
+      responseStatus: { type: Number, default: undefined },
+      lastError: { type: String, default: undefined },
+      deliveredAt: { type: Date, default: undefined },
+    },
     robotsBlocked: {
       type: Number,
       default: 0,
     },
     cacheHits: {
+      type: Number,
+      default: 0,
+    },
+    aiFallbackPages: {
+      type: Number,
+      default: 0,
+    },
+    aiCalls: {
+      type: Number,
+      default: 0,
+    },
+    aiCacheHits: {
+      type: Number,
+      default: 0,
+    },
+    aiSuccess: {
+      type: Number,
+      default: 0,
+    },
+    aiFailures: {
+      type: Number,
+      default: 0,
+    },
+    aiTokensIn: {
+      type: Number,
+      default: 0,
+    },
+    aiTokensOut: {
       type: Number,
       default: 0,
     },
@@ -82,7 +123,7 @@ const jobRunSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['running', 'completed', 'failed'],
+      enum: ['running', 'completed', 'failed', 'cancelled'],
       default: 'running',
     },
   },

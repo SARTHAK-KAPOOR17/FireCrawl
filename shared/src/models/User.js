@@ -43,12 +43,33 @@ const userSchema = new mongoose.Schema(
       default: '',
     },
     providers: [providerSchema],
+    // Record of consent to the Terms and Privacy Policy (email signups accept via checkbox)
+    termsAcceptedAt: {
+      type: Date,
+      default: null,
+    },
+    termsVersion: {
+      type: String,
+      default: null,
+    },
+    // Sessions issued before this time are rejected (set when the password changes)
+    passwordChangedAt: { type: Date, default: null },
+    // One-time links: only hashes are stored, never the tokens themselves
+    passwordResetTokenHash: { type: String, select: false },
+    passwordResetExpires: { type: Date, select: false },
+    emailVerifyTokenHash: { type: String, select: false },
+    emailVerifyExpires: { type: Date, select: false },
   },
   {
     timestamps: true,
     toJSON: {
       transform: (doc, ret) => {
+        ret.hasPassword = Boolean(ret.passwordHash);
         delete ret.passwordHash;
+        delete ret.passwordResetTokenHash;
+        delete ret.passwordResetExpires;
+        delete ret.emailVerifyTokenHash;
+        delete ret.emailVerifyExpires;
         delete ret.__v;
         return ret;
       },

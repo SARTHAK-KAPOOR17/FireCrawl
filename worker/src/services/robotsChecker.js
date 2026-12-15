@@ -1,6 +1,6 @@
-import axios from 'axios';
 import robotsParser from 'robots-parser';
 import { RobotsDisallowedError } from '@scraper/shared';
+import { safeHttpClient } from './safeHttp.js';
 
 const DEFAULT_USER_AGENT =
   process.env.USER_AGENT ||
@@ -22,7 +22,7 @@ export async function checkRobotsAllowed(
   {
     redis,
     userAgent = DEFAULT_USER_AGENT,
-    axiosClient = axios,
+    axiosClient = safeHttpClient,
     ttlSeconds = 86400, // 24h
   } = {}
 ) {

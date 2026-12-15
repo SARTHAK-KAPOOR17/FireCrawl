@@ -163,6 +163,24 @@ describe('Run Tracking & Finalization Logic (worker/src/services/runTracker.js)'
     expect(mockJob.status).toBe('failed');
   });
 
+  it('finalizes with "completed" when every URL was skipped (e.g. unchanged re-run)', async () => {
+    const models = createMockModels();
+
+    let finalized;
+    for (let i = 0; i < 3; i++) {
+      finalized = await recordOutcomeAndFinalizeRun({
+        jobId: 'job_456',
+        runId: 'run_123',
+        outcome: 'skipped',
+        skipReason: 'duplicate',
+        models,
+      });
+    }
+
+    expect(finalized.status).toBe('completed');
+    expect(mockJob.status).toBe('completed');
+  });
+
   it('ensures exactly-once finalization under concurrent terminal calls', async () => {
     const models = createMockModels();
     mockJobRun.pagesScraped = 2; // already 2 processed out of 3

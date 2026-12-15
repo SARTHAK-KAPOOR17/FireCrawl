@@ -1,5 +1,7 @@
 import { Job, JobRun } from '@scraper/shared';
 import { logger } from '../utils/logger.js';
+import { getEventThrottle } from './eventThrottle.js';
+import { enqueueRunWebhook } from '../webhooks.js';
 
 /**
  * Atomically records terminal URL outcome and finalizes run if all URLs are completed.
@@ -13,7 +15,10 @@ export async function recordOutcomeAndFinalizeRun({
   skipReason = null,
   cacheHit = false,
   error = null,
+  userId = null,
   models = { Job, JobRun },
+  throttle = getEventThrottle(),
+  notifyWebhook = models.Job === Job ? enqueueRunWebhook : null,
 }) {
   const { Job: JobModel, JobRun: JobRunModel } = models;
 
@@ -25,6 +30,8 @@ export async function recordOutcomeAndFinalizeRun({
     incOps.pagesSkipped = 1;
     if (skipReason === 'duplicate') {
       incOps.duplicatesSkipped = 1;
+    } else if (skipReason === 'navigation') {
+      incOps.navigationPages = 1;
     } else if (skipReason === 'robots' || error?.code === 'ROBOTS_DISALLOWED') {
       incOps.robotsBlocked = 1;
     }
@@ -60,7 +67,7 @@ export async function recordOutcomeAndFinalizeRun({
     }
   }
 
-  const updatedRun = await JobRunModel.findByIdAndUpdate(runId, updateOps, { new: true });
+  const updatedRun = await JobRunModel.findByIdAndUpdate(runId, updateOps, { returnDocument: 'after' });
 
   if (!updatedRun) {
     logger.warn({ runId }, 'JobRun not found when recording outcome');
@@ -71,6 +78,28 @@ export async function recordOutcomeAndFinalizeRun({
   const pagesFailed = updatedRun.pagesFailed || 0;
   const pagesSkipped = updatedRun.pagesSkipped || 0;
   const totalProcessed = pagesScraped + pagesFailed + pagesSkipped;
+  const resolvedUserId = (userId || updatedRun.userId)?.toString();
+
+  if (throttle && resolvedUserId) {
+    throttle.recordPageDone({
+      userId: resolvedUserId,
+      jobId: jobId.toString(),
+      runId: runId.toString(),
+      page: {
+        url,
+        outcome,
+        code: error?.code,
+        cached: Boolean(cacheHit),
+      },
+      progress: {
+        scraped: pagesScraped,
+        failed: pagesFailed,
+        skipped: pagesSkipped,
+        total: updatedRun.totalUrls,
+        cacheHits: updatedRun.cacheHits || 0,
+      },
+    });
+  }
 
   if (totalProcessed >= updatedRun.totalUrls) {
     const now = new Date();
@@ -78,7 +107,9 @@ export async function recordOutcomeAndFinalizeRun({
       ? now.getTime() - new Date(updatedRun.startedAt).getTime()
       : 0;
 
-    const finalStatus = pagesScraped > 0 ? 'completed' : 'failed';
+    // Skipped pages (duplicate content, robots.txt) are handled outcomes, not errors:
+    // a re-run where nothing changed is still a completed run.
+    const finalStatus = pagesScraped + pagesSkipped > 0 ? 'completed' : 'failed';
 
     // Race-safe: conditional update ensures only one concurrent worker executes finalization
     const finalizedRun = await JobRunModel.findOneAndUpdate(
@@ -90,10 +121,25 @@ export async function recordOutcomeAndFinalizeRun({
           durationMs,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (finalizedRun) {
+      if (throttle && resolvedUserId) {
+        await throttle.flushAndFinish({
+          userId: resolvedUserId,
+          jobId: jobId.toString(),
+          runId: runId.toString(),
+          status: finalStatus,
+          durationMs,
+          scraped: finalizedRun.pagesScraped,
+          failed: finalizedRun.pagesFailed,
+          skipped: finalizedRun.pagesSkipped,
+          total: finalizedRun.totalUrls,
+          cacheHits: finalizedRun.cacheHits || 0,
+        });
+      }
+
       logger.info(
         {
           jobId,
@@ -108,6 +154,7 @@ export async function recordOutcomeAndFinalizeRun({
       );
 
       await JobModel.findByIdAndUpdate(jobId, { status: finalStatus });
+      if (notifyWebhook) await notifyWebhook({ jobId, runId });
       return finalizedRun;
     }
   }
@@ -123,7 +170,7 @@ export async function recordCacheHit({ runId, models = { JobRun } }) {
   return await JobRunModel.findByIdAndUpdate(
     runId,
     { $inc: { cacheHits: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 }
 
